@@ -1,11 +1,20 @@
-name: Build and Test
+name: Build, Test, and Release
 
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   pull_request:
     branches: [ main ]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional existing or new tag (e.g. v1.0.0) to publish/attach DLL zips to GitHub Releases"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
 
 jobs:
   windows-msvc:
@@ -13,7 +22,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        arch: [ Win32, x64 ]
+        include:
+          - arch: Win32
+            pkg_suffix: win32
+          - arch: x64
+            pkg_suffix: x64
     steps:
       - uses: actions/checkout@v4
 
@@ -33,13 +46,21 @@ jobs:
       - name: Run unit tests (${{ matrix.arch }})
         run: ctest --test-dir build-${{ matrix.arch }} -C Release --output-on-failure
 
-      - name: Upload DLL artifacts (${{ matrix.arch }})
+      - name: Package DLLs (${{ matrix.arch }})
+        shell: pwsh
+        run: |
+          $stage = "dist/bregonig-pcre2-${{ matrix.pkg_suffix }}"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item "build-${{ matrix.arch }}/bin/Release/bregonig.dll" $stage
+          Copy-Item "build-${{ matrix.arch }}/bin/Release/pcre2-16.dll" $stage
+          Copy-Item "README.md", "README.en.md", "LICENSE" $stage
+          Compress-Archive -Path "$stage/*" -DestinationPath "dist/bregonig-pcre2-${{ matrix.pkg_suffix }}.zip" -Force
+
+      - name: Upload DLL package artifact (${{ matrix.arch }})
         uses: actions/upload-artifact@v4
         with:
-          name: bregonig-pcre2-${{ matrix.arch }}
-          path: |
-            build-${{ matrix.arch }}/bin/Release/bregonig.dll
-            build-${{ matrix.arch }}/bin/Release/pcre2-16.dll
+          name: bregonig-pcre2-${{ matrix.pkg_suffix }}
+          path: dist/bregonig-pcre2-${{ matrix.pkg_suffix }}.zip
 
   linux-gcc:
     runs-on: ubuntu-latest
@@ -54,3 +75,29 @@ jobs:
 
       - name: Run unit tests
         run: ctest --test-dir build-linux --output-on-failure
+
+  release:
+    needs: [ windows-msvc, linux-gcc ]
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download Windows DLL packages
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Publish or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/*.zip --clobber
+          else
+            gh release create "$TAG" release-assets/*.zip \
+              --title "bregonig-pcre2 $TAG" \
+              --generate-notes
+          fi
