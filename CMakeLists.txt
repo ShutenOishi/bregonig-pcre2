@@ -1,0 +1,152 @@
+cmake_minimum_required(VERSION 3.20)
+
+project(bregonig_pcre2
+    VERSION 1.0.0
+    DESCRIPTION "bregonig.dll compatible PCRE2 wrapper DLL for Sakura Editor 2.4.3 (Unicode)"
+    LANGUAGES C CXX
+)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# Keep DLLs and test executables in the same runtime output directory so
+# bregonig.dll loads pcre2-16.dll from the same folder at runtime.
+set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
+set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
+
+option(BREGONIG_USE_SYSTEM_PCRE2 "Use pre-installed / vcpkg PCRE2 instead of FetchContent" OFF)
+option(BREGONIG_BUILD_TESTS "Build C++ unit tests" ON)
+set(BREGONIG_PCRE2_TAG "pcre2-10.49" CACHE STRING "PCRE2 Git tag to fetch when BREGONIG_USE_SYSTEM_PCRE2=OFF")
+
+# ---------------------------------------------------------------------------
+# PCRE2 (16-bit, shared library / dynamic link to pcre2-16.dll)
+# ---------------------------------------------------------------------------
+if(BREGONIG_USE_SYSTEM_PCRE2)
+    find_package(PCRE2 CONFIG QUIET COMPONENTS 16BIT)
+    if(TARGET PCRE2::16BIT)
+        set(BREGONIG_PCRE2_TARGET PCRE2::16BIT)
+    else()
+        find_path(PCRE2_INCLUDE_DIR NAMES pcre2.h REQUIRED)
+        find_library(PCRE2_16_LIBRARY NAMES pcre2-16 REQUIRED)
+        add_library(bregonig_pcre2_sys SHARED IMPORTED)
+        set_target_properties(bregonig_pcre2_sys PROPERTIES
+            IMPORTED_LOCATION "${PCRE2_16_LIBRARY}"
+            INTERFACE_INCLUDE_DIRECTORIES "${PCRE2_INCLUDE_DIR}"
+        )
+        if(WIN32)
+            set_target_properties(bregonig_pcre2_sys PROPERTIES
+                IMPORTED_IMPLIB "${PCRE2_16_LIBRARY}"
+            )
+        endif()
+        set(BREGONIG_PCRE2_TARGET bregonig_pcre2_sys)
+    endif()
+else()
+    include(FetchContent)
+
+    # Force dynamic library build of pcre2-16.dll so it can be replaced independently
+    set(BUILD_SHARED_LIBS ON CACHE BOOL "Build shared libraries" FORCE)
+    set(BUILD_STATIC_LIBS OFF CACHE BOOL "Disable static libraries" FORCE)
+    set(PCRE2_BUILD_PCRE2_8 OFF CACHE BOOL "" FORCE)
+    set(PCRE2_BUILD_PCRE2_16 ON CACHE BOOL "" FORCE)
+    set(PCRE2_BUILD_PCRE2_32 OFF CACHE BOOL "" FORCE)
+    set(PCRE2_SUPPORT_JIT ON CACHE BOOL "" FORCE)
+    set(PCRE2_SUPPORT_UNICODE ON CACHE BOOL "" FORCE)
+    set(PCRE2_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(PCRE2_BUILD_PCRE2GREP OFF CACHE BOOL "" FORCE)
+    set(PCRE2_STATIC_RUNTIME OFF CACHE BOOL "" FORCE)
+
+    FetchContent_Declare(
+        pcre2
+        GIT_REPOSITORY https://github.com/PCRE2Project/pcre2.git
+        GIT_TAG        "${BREGONIG_PCRE2_TAG}"
+        GIT_SHALLOW    TRUE
+    )
+    FetchContent_MakeAvailable(pcre2)
+
+    if(TARGET pcre2-16-shared)
+        set(BREGONIG_PCRE2_TARGET pcre2-16-shared)
+    elseif(TARGET pcre2-16)
+        set(BREGONIG_PCRE2_TARGET pcre2-16)
+    else()
+        message(FATAL_ERROR "Could not locate pcre2-16 shared target from FetchContent")
+    endif()
+endif()
+
+# ---------------------------------------------------------------------------
+# bregonig.dll target
+# ---------------------------------------------------------------------------
+set(BREGONIG_SOURCES
+    src/pattern_parser.cpp
+    src/pcre2_wrapper.cpp
+    src/dllmain.cpp
+)
+
+if(WIN32)
+    list(APPEND BREGONIG_SOURCES src/bregonig.def)
+endif()
+
+add_library(bregonig SHARED ${BREGONIG_SOURCES})
+
+target_include_directories(bregonig
+    PUBLIC
+        $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
+        $<INSTALL_INTERFACE:include>
+    PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/src
+)
+
+target_compile_definitions(bregonig
+    PRIVATE
+        BREGONIG_EXPORTS
+        UNICODE
+        _UNICODE
+)
+
+# Ensure dynamic linking (never define PCRE2_STATIC)
+target_link_libraries(bregonig PRIVATE ${BREGONIG_PCRE2_TARGET})
+
+set_target_properties(bregonig PROPERTIES
+    OUTPUT_NAME "bregonig"
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON
+)
+
+if(WIN32)
+    set_target_properties(bregonig PROPERTIES PREFIX "")
+endif()
+
+if(MSVC)
+    target_compile_options(bregonig PRIVATE /W4 /utf-8)
+else()
+    target_compile_options(bregonig PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+# ---------------------------------------------------------------------------
+# Unit tests
+# ---------------------------------------------------------------------------
+if(BREGONIG_BUILD_TESTS)
+    enable_testing()
+
+    add_executable(test_bregonig tests/test_bregonig.cpp)
+    target_link_libraries(test_bregonig PRIVATE bregonig)
+
+    if(MSVC)
+        target_compile_options(test_bregonig PRIVATE /W4 /utf-8)
+    else()
+        target_compile_options(test_bregonig PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
+
+    if(WIN32 AND TARGET ${BREGONIG_PCRE2_TARGET})
+        # Copy pcre2-16.dll alongside test_bregonig.exe and bregonig.dll if needed
+        add_custom_command(TARGET test_bregonig POST_BUILD
+            COMMAND ${CMAKE_COMMAND} -E copy_if_different
+                $<TARGET_FILE:${BREGONIG_PCRE2_TARGET}>
+                $<TARGET_FILE_DIR:test_bregonig>
+            COMMENT "Copying pcre2-16.dll to output directory"
+        )
+    endif()
+
+    add_test(NAME bregonig_unit_tests COMMAND test_bregonig)
+endif()

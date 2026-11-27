@@ -1,0 +1,56 @@
+name: Build and Test
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  windows-msvc:
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [ Win32, x64 ]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure CMake (${{ matrix.arch }})
+        run: cmake -S . -B build-${{ matrix.arch }} -G "Visual Studio 17 2022" -A ${{ matrix.arch }} -DBREGONIG_BUILD_TESTS=ON
+
+      - name: Build Release (${{ matrix.arch }})
+        run: cmake --build build-${{ matrix.arch }} --config Release
+
+      - name: Verify DLL exports & dynamic link to pcre2-16.dll
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -no_logo
+          dumpbin /EXPORTS build-${{ matrix.arch }}\bin\Release\bregonig.dll
+          dumpbin /DEPENDENTS build-${{ matrix.arch }}\bin\Release\bregonig.dll
+
+      - name: Run unit tests (${{ matrix.arch }})
+        run: ctest --test-dir build-${{ matrix.arch }} -C Release --output-on-failure
+
+      - name: Upload DLL artifacts (${{ matrix.arch }})
+        uses: actions/upload-artifact@v4
+        with:
+          name: bregonig-pcre2-${{ matrix.arch }}
+          path: |
+            build-${{ matrix.arch }}/bin/Release/bregonig.dll
+            build-${{ matrix.arch }}/bin/Release/pcre2-16.dll
+
+  linux-gcc:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install PCRE2
+        run: sudo apt-get update && sudo apt-get install -y libpcre2-dev ninja-build
+
+      - name: Configure & Build
+        run: cmake -S . -B build-linux -G Ninja -DBREGONIG_USE_SYSTEM_PCRE2=ON -DBREGONIG_BUILD_TESTS=ON && cmake --build build-linux
+
+      - name: Run unit tests
+        run: ctest --test-dir build-linux --output-on-failure

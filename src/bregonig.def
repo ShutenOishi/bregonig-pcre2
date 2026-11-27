@@ -1,0 +1,10 @@
+LIBRARY bregonig
+EXPORTS
+    BRegexpVersionW
+    BMatchW
+    BMatchExW
+    BSubstW
+    BSubstExW
+    BRegfreeW
+    BTransW
+    BSplitW

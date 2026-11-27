@@ -1,0 +1,249 @@
+#include "bregonig.h"
+
+#include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <iostream>
+#include <string>
+#include <vector>
+
+namespace {
+
+using breg_string = std::basic_string<breg_wchar_t>;
+
+#if defined(_WIN32)
+  #define BSTR(s) L##s
+#else
+  #define BSTR(s) u##s
+#endif
+
+int g_failed = 0;
+
+void check(bool cond, const char* expr, int line) {
+    if (!cond) {
+        std::cerr << "[FAIL] line " << line << ": " << expr << "\n";
+        ++g_failed;
+    }
+}
+
+#define CHECK(expr) check((expr), #expr, __LINE__)
+
+size_t bstrlen(const breg_wchar_t* s) {
+    size_t n = 0;
+    while (s != nullptr && s[n] != 0) {
+        ++n;
+    }
+    return n;
+}
+
+breg_string slice(const breg_wchar_t* beg, const breg_wchar_t* end) {
+    if (beg == nullptr || end == nullptr || end < beg) {
+        return {};
+    }
+    return breg_string(beg, end);
+}
+
+void test_abi_layout() {
+    std::cout << "Running test_abi_layout...\n";
+    static_assert(sizeof(breg_wchar_t) == 2, "UTF-16 code unit must be 2 bytes");
+    static_assert(offsetof(BREGEXP_W, outp) == 0, "outp must be at offset 0");
+    static_assert(offsetof(BREGEXP_W, outp) < offsetof(BREGEXP_W, outendp), "field order");
+    static_assert(offsetof(BREGEXP_W, outendp) < offsetof(BREGEXP_W, splitctr), "field order");
+    static_assert(offsetof(BREGEXP_W, splitctr) < offsetof(BREGEXP_W, splitp), "field order");
+    static_assert(offsetof(BREGEXP_W, splitp) < offsetof(BREGEXP_W, rsv1), "field order");
+    static_assert(offsetof(BREGEXP_W, rsv1) < offsetof(BREGEXP_W, parap), "field order");
+    static_assert(offsetof(BREGEXP_W, parap) < offsetof(BREGEXP_W, paraendp), "field order");
+    static_assert(offsetof(BREGEXP_W, paraendp) < offsetof(BREGEXP_W, transtblp), "field order");
+    static_assert(offsetof(BREGEXP_W, transtblp) < offsetof(BREGEXP_W, startp), "field order");
+    static_assert(offsetof(BREGEXP_W, startp) < offsetof(BREGEXP_W, endp), "field order");
+    static_assert(offsetof(BREGEXP_W, endp) < offsetof(BREGEXP_W, nparens), "field order");
+    CHECK(sizeof(BREGEXP_W) > 0);
+}
+
+void test_version() {
+    std::cout << "Running test_version...\n";
+    const breg_wchar_t* ver = BRegexpVersionW();
+    CHECK(ver != nullptr);
+    breg_string v(ver);
+    const breg_string prefix = BSTR("Bregonig-PCRE2 (PCRE2 ");
+    CHECK(v.size() > prefix.size());
+    CHECK(v.compare(0, prefix.size(), prefix) == 0);
+    CHECK(v.back() == static_cast<breg_wchar_t>(')'));
+}
+
+void test_match_basic_japanese_and_surrogate_pairs() {
+    std::cout << "Running test_match_basic_japanese_and_surrogate_pairs...\n";
+    BREGEXP_W* rx = nullptr;
+    breg_wchar_t msg[BREGEXP_MAX_ERROR_MESSAGE_LEN] = {};
+
+    // Japanese + emoji surrogate pairs (😀 U+1F600, 🍣 U+1F363) + CJK Ext B (𠮷 U+20BB7)
+    // Using UTF-16 escape sequences to stay 100% portable across compilers
+    const breg_string text = BSTR("サクラエディタ\xD83D\xDE00テスト\xD83C\xDF63\xD842\xDFB7野家");
+    const breg_string pat  = BSTR("/(\xD83D\xDE00)([^\xD83C\xDF63]+)(\xD83C\xDF63)(\xD842\xDFB7)/k");
+
+    int rc = BMatchW(pat.c_str(), text.data(), text.data() + text.size(), &rx, msg);
+    CHECK(rc == 1);
+    CHECK(msg[0] == 0);
+    CHECK(rx != nullptr);
+    CHECK(rx->nparens == 4);
+    CHECK(slice(rx->startp[1], rx->endp[1]) == BSTR("\xD83D\xDE00"));
+    CHECK(slice(rx->startp[2], rx->endp[2]) == BSTR("テスト"));
+    CHECK(slice(rx->startp[3], rx->endp[3]) == BSTR("\xD83C\xDF63"));
+    CHECK(slice(rx->startp[4], rx->endp[4]) == BSTR("\xD842\xDFB7"));
+
+    // Case-insensitive match
+    const breg_string text2 = BSTR("Hello Sakura Editor");
+    const breg_string pat2  = BSTR("/sakura/i");
+    rc = BMatchW(pat2.c_str(), text2.data(), text2.data() + text2.size(), &rx, msg);
+    CHECK(rc == 1);
+    CHECK(slice(rx->startp[0], rx->endp[0]) == BSTR("Sakura"));
+
+    // Custom delimiter m#...#m (multiline)
+    const breg_string text3 = BSTR("first line\nsecond/line\nthird line");
+    const breg_string pat3  = BSTR("m#^second/line$#m");
+    rc = BMatchW(pat3.c_str(), text3.data(), text3.data() + text3.size(), &rx, msg);
+    CHECK(rc == 1);
+    CHECK(slice(rx->startp[0], rx->endp[0]) == BSTR("second/line"));
+
+    // Optional unmatched capture group must be nullptr
+    const breg_string text4 = BSTR("abc");
+    const breg_string pat4  = BSTR("/(a)(z)?(b)/");
+    rc = BMatchW(pat4.c_str(), text4.data(), text4.data() + text4.size(), &rx, msg);
+    CHECK(rc == 1);
+    CHECK(rx->nparens == 3);
+    CHECK(slice(rx->startp[1], rx->endp[1]) == BSTR("a"));
+    CHECK(rx->startp[2] == nullptr && rx->endp[2] == nullptr);
+    CHECK(slice(rx->startp[3], rx->endp[3]) == BSTR("b"));
+
+    BRegfreeW(rx);
+}
+
+void test_match_ex_start_offset() {
+    std::cout << "Running test_match_ex_start_offset...\n";
+    BREGEXP_W* rx = nullptr;
+    breg_wchar_t msg[BREGEXP_MAX_ERROR_MESSAGE_LEN] = {};
+
+    const breg_string text = BSTR("foo bar baz");
+
+    // "^bar" starting at index 4 MUST NOT match because index 4 is not start of string
+    const breg_string pat_bol = BSTR("/^bar/");
+    int rc = BMatchExW(pat_bol.c_str(), text.data(), text.data() + 4, text.data() + text.size(), &rx, msg);
+    CHECK(rc == 0);
+    CHECK(msg[0] == 0);
+
+    // Lookbehind "(?<=foo )bar" starting at index 4 MUST match using targetbegp context
+    const breg_string pat_lb = BSTR("/(?<=foo )bar/");
+    rc = BMatchExW(pat_lb.c_str(), text.data(), text.data() + 4, text.data() + text.size(), &rx, msg);
+    CHECK(rc == 1);
+    CHECK(slice(rx->startp[0], rx->endp[0]) == BSTR("bar"));
+
+    BRegfreeW(rx);
+}
+
+void test_subst_single_global_backrefs_and_escapes() {
+    std::cout << "Running test_subst_single_global_backrefs_and_escapes...\n";
+    BREGEXP_W* rx = nullptr;
+    breg_wchar_t msg[BREGEXP_MAX_ERROR_MESSAGE_LEN] = {};
+
+    // Single substitution (no 'g')
+    const breg_string text1 = BSTR("cat dog cat");
+    const breg_string pat1  = BSTR("s/cat/fox/");
+    int rc = BSubstW(pat1.c_str(), text1.data(), text1.data() + text1.size(), &rx, msg);
+    CHECK(rc == 1);
+    CHECK(msg[0] == 0);
+    CHECK(slice(rx->outp, rx->outendp) == BSTR("fox dog cat"));
+
+    // Global substitution ('g') with \1, $2, $0, $&
+    const breg_string text2 = BSTR("foo=123, bar=456");
+    const breg_string pat2  = BSTR("s/([a-z]+)=([0-9]+)/[$&|\\1:$2]/g");
+    rc = BSubstW(pat2.c_str(), text2.data(), text2.data() + text2.size(), &rx, msg);
+    CHECK(rc == 2);
+    CHECK(slice(rx->outp, rx->outendp) == BSTR("[foo=123|foo:123], [bar=456|bar:456]"));
+
+    // Escape sequences \r \n \t and case conversion \U \L \E
+    const breg_string text3 = BSTR("hello WORLD");
+    const breg_string pat3  = BSTR("s/([a-z]+) ([A-Z]+)/\\U$1\\E\\t\\L\\2\\E\\r\\n/");
+    rc = BSubstW(pat3.c_str(), text3.data(), text3.data() + text3.size(), &rx, msg);
+    CHECK(rc == 1);
+    CHECK(slice(rx->outp, rx->outendp) == BSTR("HELLO\tworld\r\n"));
+
+    // BSubstExW starting from middle offset: outp..outendp returns substituted tail from target
+    const breg_string text4 = BSTR("aaa bbb aaa");
+    const breg_string pat4  = BSTR("s/aaa/XXX/g");
+    rc = BSubstExW(pat4.c_str(), text4.data(), text4.data() + 4, text4.data() + text4.size(), &rx, msg);
+    CHECK(rc == 1);
+    CHECK(slice(rx->outp, rx->outendp) == BSTR("bbb XXX"));
+
+    BRegfreeW(rx);
+}
+
+void test_cache_reuse_and_free() {
+    std::cout << "Running test_cache_reuse_and_free...\n";
+    BREGEXP_W* rx = nullptr;
+    breg_wchar_t msg[BREGEXP_MAX_ERROR_MESSAGE_LEN] = {};
+
+    const breg_string pat = BSTR("/([0-9]+)/");
+    const breg_string t1  = BSTR("id=100");
+    const breg_string t2  = BSTR("id=200");
+    const breg_string t3  = BSTR("id=300");
+
+    int rc = BMatchW(pat.c_str(), t1.data(), t1.data() + t1.size(), &rx, msg);
+    CHECK(rc == 1);
+    CHECK(rx != nullptr);
+    BREGEXP_W* first_ptr = rx;
+
+    // Same pattern string -> must reuse exact same BREGEXP_W* handle without recompiling
+    rc = BMatchW(pat.c_str(), t2.data(), t2.data() + t2.size(), &rx, msg);
+    CHECK(rc == 1);
+    CHECK(rx == first_ptr);
+    CHECK(slice(rx->startp[1], rx->endp[1]) == BSTR("200"));
+
+    // NULL pattern string -> must also reuse existing handle (Sakura Editor pattern)
+    rc = BMatchW(nullptr, t3.data(), t3.data() + t3.size(), &rx, msg);
+    CHECK(rc == 1);
+    CHECK(rx == first_ptr);
+    CHECK(slice(rx->startp[1], rx->endp[1]) == BSTR("300"));
+
+    BRegfreeW(rx);
+    BRegfreeW(nullptr);  // Must be a safe no-op
+}
+
+void test_redos_protection() {
+    std::cout << "Running test_redos_protection...\n";
+    BREGEXP_W* rx = nullptr;
+    breg_wchar_t msg[BREGEXP_MAX_ERROR_MESSAGE_LEN] = {};
+
+    // Catastrophic backtracking pattern (a+)+$ against "aaa...ab"
+    const breg_string evil_pat = BSTR("/(a+)+$/");
+    const breg_string evil_input = BSTR("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaab");
+
+    auto t0 = std::chrono::steady_clock::now();
+    int rc = BMatchW(evil_pat.c_str(), evil_input.data(), evil_input.data() + evil_input.size(), &rx, msg);
+    auto elapsed_ms = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now() - t0).count();
+
+    CHECK(rc < 0);
+    CHECK(bstrlen(msg) > 0);
+    CHECK(elapsed_ms < 2000);
+
+    BRegfreeW(rx);
+}
+
+}  // namespace
+
+int main() {
+    test_abi_layout();
+    test_version();
+    test_match_basic_japanese_and_surrogate_pairs();
+    test_match_ex_start_offset();
+    test_subst_single_global_backrefs_and_escapes();
+    test_cache_reuse_and_free();
+    test_redos_protection();
+
+    if (g_failed == 0) {
+        std::cout << "ALL TESTS PASSED!\n";
+        return 0;
+    }
+    std::cerr << g_failed << " TEST(S) FAILED!\n";
+    return 1;
+}
