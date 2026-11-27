@@ -24,19 +24,31 @@ jobs:
       matrix:
         include:
           - arch: Win32
+            static_pcre2: "OFF"
             pkg_suffix: win32
+          - arch: Win32
+            static_pcre2: "ON"
+            pkg_suffix: win32-standalone
           - arch: x64
+            static_pcre2: "OFF"
             pkg_suffix: x64
+          - arch: x64
+            static_pcre2: "ON"
+            pkg_suffix: x64-standalone
     steps:
       - uses: actions/checkout@v4
 
-      - name: Configure CMake (${{ matrix.arch }})
-        run: cmake -S . -B build-${{ matrix.arch }} -G "Visual Studio 17 2022" -A ${{ matrix.arch }} -DBREGONIG_BUILD_TESTS=ON
+      - name: Configure CMake (${{ matrix.pkg_suffix }})
+        run: >
+          cmake -S . -B build-${{ matrix.pkg_suffix }}
+          -G "Visual Studio 17 2022" -A ${{ matrix.arch }}
+          -DBREGONIG_STATIC_PCRE2=${{ matrix.static_pcre2 }}
+          -DBREGONIG_BUILD_TESTS=ON
 
-      - name: Build Release (${{ matrix.arch }})
-        run: cmake --build build-${{ matrix.arch }} --config Release
+      - name: Build Release (${{ matrix.pkg_suffix }})
+        run: cmake --build build-${{ matrix.pkg_suffix }} --config Release
 
-      - name: Verify DLL exports & dynamic link to pcre2-16.dll
+      - name: Verify DLL exports & PCRE2 link mode (${{ matrix.pkg_suffix }})
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -46,7 +58,7 @@ jobs:
           $dumpbin = Get-ChildItem -Path "$vsPath\VC\Tools\MSVC" -Recurse -Filter dumpbin.exe | Select-Object -First 1 -ExpandProperty FullName
           if (-not $dumpbin) { throw "dumpbin.exe not found under $vsPath" }
           Write-Host "Using dumpbin: $dumpbin"
-          $dll = "build-${{ matrix.arch }}/bin/Release/bregonig.dll"
+          $dll = "build-${{ matrix.pkg_suffix }}/bin/Release/bregonig.dll"
           if (-not (Test-Path $dll)) { throw "bregonig.dll not found at $dll" }
           $exports = & $dumpbin /EXPORTS $dll | Out-String
           Write-Host $exports
@@ -55,23 +67,30 @@ jobs:
           }
           $deps = & $dumpbin /DEPENDENTS $dll | Out-String
           Write-Host $deps
-          if ($deps -notmatch "pcre2-16\.dll") { throw "bregonig.dll does not dynamically depend on pcre2-16.dll" }
-          Write-Host "All 8 exports present and pcre2-16.dll dependency confirmed."
+          if ("${{ matrix.static_pcre2 }}" -eq "ON") {
+            if ($deps -match "pcre2-16\.dll") { throw "Standalone bregonig.dll unexpectedly depends on pcre2-16.dll" }
+            Write-Host "All 8 exports present and standalone (no pcre2-16.dll dependency) confirmed."
+          } else {
+            if ($deps -notmatch "pcre2-16\.dll") { throw "bregonig.dll does not dynamically depend on pcre2-16.dll" }
+            Write-Host "All 8 exports present and pcre2-16.dll dynamic dependency confirmed."
+          }
 
-      - name: Run unit tests (${{ matrix.arch }})
-        run: ctest --test-dir build-${{ matrix.arch }} -C Release --output-on-failure
+      - name: Run unit tests (${{ matrix.pkg_suffix }})
+        run: ctest --test-dir build-${{ matrix.pkg_suffix }} -C Release --output-on-failure
 
-      - name: Package DLLs (${{ matrix.arch }})
+      - name: Package DLLs (${{ matrix.pkg_suffix }})
         shell: pwsh
         run: |
           $stage = "dist/bregonig-pcre2-${{ matrix.pkg_suffix }}"
           New-Item -ItemType Directory -Force -Path $stage | Out-Null
-          Copy-Item "build-${{ matrix.arch }}/bin/Release/bregonig.dll" $stage
-          Copy-Item "build-${{ matrix.arch }}/bin/Release/pcre2-16.dll" $stage
+          Copy-Item "build-${{ matrix.pkg_suffix }}/bin/Release/bregonig.dll" $stage
+          if ("${{ matrix.static_pcre2 }}" -eq "OFF") {
+            Copy-Item "build-${{ matrix.pkg_suffix }}/bin/Release/pcre2-16.dll" $stage
+          }
           Copy-Item "README.md", "README.en.md", "LICENSE" $stage
           Compress-Archive -Path "$stage/*" -DestinationPath "dist/bregonig-pcre2-${{ matrix.pkg_suffix }}.zip" -Force
 
-      - name: Upload DLL package artifact (${{ matrix.arch }})
+      - name: Upload DLL package artifact (${{ matrix.pkg_suffix }})
         uses: actions/upload-artifact@v4
         with:
           name: bregonig-pcre2-${{ matrix.pkg_suffix }}
@@ -85,11 +104,17 @@ jobs:
       - name: Install PCRE2
         run: sudo apt-get update && sudo apt-get install -y libpcre2-dev ninja-build
 
-      - name: Configure & Build
+      - name: Configure & Build (Dynamic)
         run: cmake -S . -B build-linux -G Ninja -DBREGONIG_USE_SYSTEM_PCRE2=ON -DBREGONIG_BUILD_TESTS=ON && cmake --build build-linux
 
-      - name: Run unit tests
+      - name: Run unit tests (Dynamic)
         run: ctest --test-dir build-linux --output-on-failure
+
+      - name: Configure & Build (Standalone Static PCRE2)
+        run: cmake -S . -B build-linux-standalone -G Ninja -DBREGONIG_STATIC_PCRE2=ON -DBREGONIG_USE_SYSTEM_PCRE2=OFF -DBREGONIG_BUILD_TESTS=ON && cmake --build build-linux-standalone
+
+      - name: Run unit tests (Standalone Static PCRE2)
+        run: ctest --test-dir build-linux-standalone --output-on-failure
 
   release:
     needs: [ windows-msvc, linux-gcc ]

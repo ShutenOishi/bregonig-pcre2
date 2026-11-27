@@ -3,21 +3,45 @@
   "configurePresets": [
     {
       "name": "win32-release",
-      "displayName": "Windows Win32 (x86) Release (Sakura Editor 2.4.3)",
+      "displayName": "Windows Win32 (x86) Release — Dynamic (bregonig.dll + pcre2-16.dll)",
       "generator": "Visual Studio 17 2022",
       "architecture": "Win32",
       "binaryDir": "${sourceDir}/build/win32",
       "cacheVariables": {
+        "BREGONIG_STATIC_PCRE2": "OFF",
+        "BREGONIG_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "win32-standalone-release",
+      "displayName": "Windows Win32 (x86) Release — Standalone (1-file bregonig.dll)",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "Win32",
+      "binaryDir": "${sourceDir}/build/win32-standalone",
+      "cacheVariables": {
+        "BREGONIG_STATIC_PCRE2": "ON",
         "BREGONIG_BUILD_TESTS": "ON"
       }
     },
     {
       "name": "x64-release",
-      "displayName": "Windows x64 Release",
+      "displayName": "Windows x64 Release — Dynamic (bregonig.dll + pcre2-16.dll)",
       "generator": "Visual Studio 17 2022",
       "architecture": "x64",
       "binaryDir": "${sourceDir}/build/x64",
       "cacheVariables": {
+        "BREGONIG_STATIC_PCRE2": "OFF",
+        "BREGONIG_BUILD_TESTS": "ON"
+      }
+    },
+    {
+      "name": "x64-standalone-release",
+      "displayName": "Windows x64 Release — Standalone (1-file bregonig.dll)",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build/x64-standalone",
+      "cacheVariables": {
+        "BREGONIG_STATIC_PCRE2": "ON",
         "BREGONIG_BUILD_TESTS": "ON"
       }
     }
@@ -29,8 +53,18 @@
       "configuration": "Release"
     },
     {
+      "name": "win32-standalone-release",
+      "configurePreset": "win32-standalone-release",
+      "configuration": "Release"
+    },
+    {
       "name": "x64-release",
       "configurePreset": "x64-release",
+      "configuration": "Release"
+    },
+    {
+      "name": "x64-standalone-release",
+      "configurePreset": "x64-standalone-release",
       "configuration": "Release"
     }
   ],
@@ -42,8 +76,20 @@
       "output": { "outputOnFailure": true }
     },
     {
+      "name": "win32-standalone-release",
+      "configurePreset": "win32-standalone-release",
+      "configuration": "Release",
+      "output": { "outputOnFailure": true }
+    },
+    {
       "name": "x64-release",
       "configurePreset": "x64-release",
+      "configuration": "Release",
+      "output": { "outputOnFailure": true }
+    },
+    {
+      "name": "x64-standalone-release",
+      "configurePreset": "x64-standalone-release",
       "configuration": "Release",
       "output": { "outputOnFailure": true }
     }

@@ -11,17 +11,18 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
 # Keep DLLs and test executables in the same runtime output directory so
-# bregonig.dll loads pcre2-16.dll from the same folder at runtime.
+# dynamic-link builds load pcre2-16.dll from the same folder at runtime.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 
+option(BREGONIG_STATIC_PCRE2 "Statically link PCRE2 into bregonig.dll (standalone 1-file DLL)" OFF)
 option(BREGONIG_USE_SYSTEM_PCRE2 "Use pre-installed / vcpkg PCRE2 instead of FetchContent" OFF)
 option(BREGONIG_BUILD_TESTS "Build C++ unit tests" ON)
 set(BREGONIG_PCRE2_TAG "pcre2-10.49" CACHE STRING "PCRE2 Git tag to fetch when BREGONIG_USE_SYSTEM_PCRE2=OFF")
 
 # ---------------------------------------------------------------------------
-# PCRE2 (16-bit, shared library / dynamic link to pcre2-16.dll)
+# PCRE2 (16-bit): dynamic link (pcre2-16.dll) OR static link (standalone DLL)
 # ---------------------------------------------------------------------------
 if(BREGONIG_USE_SYSTEM_PCRE2)
     find_package(PCRE2 CONFIG QUIET COMPONENTS 16BIT)
@@ -30,24 +31,39 @@ if(BREGONIG_USE_SYSTEM_PCRE2)
     else()
         find_path(PCRE2_INCLUDE_DIR NAMES pcre2.h REQUIRED)
         find_library(PCRE2_16_LIBRARY NAMES pcre2-16 REQUIRED)
-        add_library(bregonig_pcre2_sys SHARED IMPORTED)
-        set_target_properties(bregonig_pcre2_sys PROPERTIES
-            IMPORTED_LOCATION "${PCRE2_16_LIBRARY}"
-            INTERFACE_INCLUDE_DIRECTORIES "${PCRE2_INCLUDE_DIR}"
-        )
-        if(WIN32)
+        if(BREGONIG_STATIC_PCRE2)
+            add_library(bregonig_pcre2_sys STATIC IMPORTED)
             set_target_properties(bregonig_pcre2_sys PROPERTIES
-                IMPORTED_IMPLIB "${PCRE2_16_LIBRARY}"
+                IMPORTED_LOCATION "${PCRE2_16_LIBRARY}"
+                INTERFACE_INCLUDE_DIRECTORIES "${PCRE2_INCLUDE_DIR}"
             )
+        else()
+            add_library(bregonig_pcre2_sys SHARED IMPORTED)
+            set_target_properties(bregonig_pcre2_sys PROPERTIES
+                IMPORTED_LOCATION "${PCRE2_16_LIBRARY}"
+                INTERFACE_INCLUDE_DIRECTORIES "${PCRE2_INCLUDE_DIR}"
+            )
+            if(WIN32)
+                set_target_properties(bregonig_pcre2_sys PROPERTIES
+                    IMPORTED_IMPLIB "${PCRE2_16_LIBRARY}"
+                )
+            endif()
         endif()
         set(BREGONIG_PCRE2_TARGET bregonig_pcre2_sys)
     endif()
 else()
     include(FetchContent)
 
-    # Force dynamic library build of pcre2-16.dll so it can be replaced independently
-    set(BUILD_SHARED_LIBS ON CACHE BOOL "Build shared libraries" FORCE)
-    set(BUILD_STATIC_LIBS OFF CACHE BOOL "Disable static libraries" FORCE)
+    if(BREGONIG_STATIC_PCRE2)
+        set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build shared libraries" FORCE)
+        set(BUILD_STATIC_LIBS ON CACHE BOOL "Build static libraries" FORCE)
+        set(PCRE2_STATIC_PIC ON CACHE BOOL "Build PCRE2 static libs with PIC" FORCE)
+    else()
+        # Force dynamic library build of pcre2-16.dll so it can be replaced independently
+        set(BUILD_SHARED_LIBS ON CACHE BOOL "Build shared libraries" FORCE)
+        set(BUILD_STATIC_LIBS OFF CACHE BOOL "Disable static libraries" FORCE)
+    endif()
+
     set(PCRE2_BUILD_PCRE2_8 OFF CACHE BOOL "" FORCE)
     set(PCRE2_BUILD_PCRE2_16 ON CACHE BOOL "" FORCE)
     set(PCRE2_BUILD_PCRE2_32 OFF CACHE BOOL "" FORCE)
@@ -65,12 +81,22 @@ else()
     )
     FetchContent_MakeAvailable(pcre2)
 
-    if(TARGET pcre2-16-shared)
-        set(BREGONIG_PCRE2_TARGET pcre2-16-shared)
-    elseif(TARGET pcre2-16)
-        set(BREGONIG_PCRE2_TARGET pcre2-16)
+    if(BREGONIG_STATIC_PCRE2)
+        if(TARGET pcre2-16-static)
+            set(BREGONIG_PCRE2_TARGET pcre2-16-static)
+        elseif(TARGET pcre2-16)
+            set(BREGONIG_PCRE2_TARGET pcre2-16)
+        else()
+            message(FATAL_ERROR "Could not locate pcre2-16 static target from FetchContent")
+        endif()
     else()
-        message(FATAL_ERROR "Could not locate pcre2-16 shared target from FetchContent")
+        if(TARGET pcre2-16-shared)
+            set(BREGONIG_PCRE2_TARGET pcre2-16-shared)
+        elseif(TARGET pcre2-16)
+            set(BREGONIG_PCRE2_TARGET pcre2-16)
+        else()
+            message(FATAL_ERROR "Could not locate pcre2-16 shared target from FetchContent")
+        endif()
     endif()
 endif()
 
@@ -104,7 +130,10 @@ target_compile_definitions(bregonig
         _UNICODE
 )
 
-# Ensure dynamic linking (never define PCRE2_STATIC)
+if(BREGONIG_STATIC_PCRE2)
+    target_compile_definitions(bregonig PRIVATE PCRE2_STATIC)
+endif()
+
 target_link_libraries(bregonig PRIVATE ${BREGONIG_PCRE2_TARGET})
 
 set_target_properties(bregonig PROPERTIES
@@ -138,8 +167,8 @@ if(BREGONIG_BUILD_TESTS)
         target_compile_options(test_bregonig PRIVATE -Wall -Wextra -Wpedantic)
     endif()
 
-    if(WIN32 AND TARGET ${BREGONIG_PCRE2_TARGET})
-        # Copy pcre2-16.dll alongside test_bregonig.exe and bregonig.dll if needed
+    if(WIN32 AND NOT BREGONIG_STATIC_PCRE2 AND TARGET ${BREGONIG_PCRE2_TARGET})
+        # Copy pcre2-16.dll alongside test_bregonig.exe and bregonig.dll for dynamic builds
         add_custom_command(TARGET test_bregonig POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 $<TARGET_FILE:${BREGONIG_PCRE2_TARGET}>
