@@ -155,7 +155,7 @@ ctest --test-dir build-linux --output-on-failure -V
 
 ### GitHub Actions CI & Releases 自動化
 
-`docs/ci-workflow.yml` を `.github/workflows/ci.yml` に配置すると、`main` へのプッシュ・PR・`v*` タグプッシュ・手動実行（`workflow_dispatch`）で Windows MSVC（Win32 / x64）と Linux GCC のビルド・単体テストが自動実行され、タグ実行時は `bregonig-pcre2-win32.zip` / `bregonig-pcre2-x64.zip` が自動的に GitHub Releases へ添付されます。
+CI は `.github/workflows/ci.yml`（正本は `docs/ci-workflow.yml` と同一）として配置済みです。`main` へのプッシュ・PR・`v*` タグプッシュ・手動実行（`workflow_dispatch`、`release_tag` 指定時）で Windows MSVC（Win32 / x64）と Linux GCC のビルド・単体テストが自動実行され、タグ／手動実行時は `bregonig-pcre2-win32.zip` / `bregonig-pcre2-x64.zip` が自動的に GitHub Releases へ添付されます。
 
 ## ライセンス
 

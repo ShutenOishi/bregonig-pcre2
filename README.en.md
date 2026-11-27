@@ -152,7 +152,7 @@ ctest --test-dir build-linux --output-on-failure -V
 
 ### GitHub Actions CI & Automated Releases
 
-Copy `docs/ci-workflow.yml` to `.github/workflows/ci.yml` to enable automated Windows MSVC (`Win32` & `x64`) and Linux GCC builds/tests, plus automatic ZIP attachment (`bregonig-pcre2-win32.zip` and `bregonig-pcre2-x64.zip`) to GitHub Releases on `v*` tags or manual `workflow_dispatch` runs.
+The CI workflow is installed as `.github/workflows/ci.yml` (identical to `docs/ci-workflow.yml`), enabling automated Windows MSVC (`Win32` & `x64`) and Linux GCC builds/tests, plus automatic ZIP attachment (`bregonig-pcre2-win32.zip` and `bregonig-pcre2-x64.zip`) to GitHub Releases on `v*` tags or manual `workflow_dispatch` runs with a `release_tag`.
 
 ## License
 
