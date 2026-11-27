@@ -18,7 +18,7 @@ permissions:
 
 jobs:
   windows-msvc:
-    runs-on: windows-latest
+    runs-on: windows-2022
     strategy:
       fail-fast: false
       matrix:
@@ -37,11 +37,26 @@ jobs:
         run: cmake --build build-${{ matrix.arch }} --config Release
 
       - name: Verify DLL exports & dynamic link to pcre2-16.dll
-        shell: cmd
+        shell: pwsh
         run: |
-          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -no_logo
-          dumpbin /EXPORTS build-${{ matrix.arch }}\bin\Release\bregonig.dll
-          dumpbin /DEPENDENTS build-${{ matrix.arch }}\bin\Release\bregonig.dll
+          $ErrorActionPreference = "Stop"
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          if (-not $vsPath) { throw "Visual Studio with VC tools not found via vswhere" }
+          $dumpbin = Get-ChildItem -Path "$vsPath\VC\Tools\MSVC" -Recurse -Filter dumpbin.exe | Select-Object -First 1 -ExpandProperty FullName
+          if (-not $dumpbin) { throw "dumpbin.exe not found under $vsPath" }
+          Write-Host "Using dumpbin: $dumpbin"
+          $dll = "build-${{ matrix.arch }}/bin/Release/bregonig.dll"
+          if (-not (Test-Path $dll)) { throw "bregonig.dll not found at $dll" }
+          $exports = & $dumpbin /EXPORTS $dll | Out-String
+          Write-Host $exports
+          foreach ($fn in @("BRegexpVersionW","BMatchW","BMatchExW","BSubstW","BSubstExW","BRegfreeW","BTransW","BSplitW")) {
+            if ($exports -notmatch [regex]::Escape($fn)) { throw "Missing undecorated export: $fn" }
+          }
+          $deps = & $dumpbin /DEPENDENTS $dll | Out-String
+          Write-Host $deps
+          if ($deps -notmatch "pcre2-16\.dll") { throw "bregonig.dll does not dynamically depend on pcre2-16.dll" }
+          Write-Host "All 8 exports present and pcre2-16.dll dependency confirmed."
 
       - name: Run unit tests (${{ matrix.arch }})
         run: ctest --test-dir build-${{ matrix.arch }} -C Release --output-on-failure
