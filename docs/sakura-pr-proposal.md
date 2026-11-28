@@ -1,22 +1,23 @@
-# サクラエディタ本体への PCRE2 互換エンジン提案書（Discussion 投稿用）
+# サクラエディタ本体への PCRE2 互換エンジン提案書（Discussion #2930）
 
 [README へ戻る](../README.md)
 
-サクラエディタ本体（[`sakura-editor/sakura`](https://github.com/sakura-editor/sakura)）の GitHub Discussions（**`Ideas`** カテゴリ）へ方針相談として投稿するための提案書です。
+サクラエディタ本体（[`sakura-editor/sakura`](https://github.com/sakura-editor/sakura)）の GitHub Discussions（**`Ideas`** カテゴリ）へ方針相談として投稿した提案書です。
 
-- **投稿先を PR ではなく Discussion（`Ideas`）にする理由:**
+- **投稿済み Discussion:** [`sakura-editor/sakura#2930`](https://github.com/sakura-editor/sakura/discussions/2930)（2026-11-28 投稿 / カテゴリ: `Ideas`）
+- **投稿先を PR ではなく Discussion（`Ideas`）にした理由:**
   1. いきなり外部ライブラリ変更の PR を出すと、Onigmo 後方互換（[#322](https://github.com/sakura-editor/sakura/issues/322)）・ビルド時間（[#2503](https://github.com/sakura-editor/sakura/issues/2503)）・ライセンス（[`CONTRIBUTING.md`](https://github.com/sakura-editor/sakura/blob/master/CONTRIBUTING.md) の「Zlib 以外のライセンスは事前に相談」規定）の判断が先決になりやすいため。
   2. すでに動作するリリース（[`v1.4.0`](https://github.com/ShutenOishi/bregonig-pcre2/releases/tag/v1.4.0)）を示したうえで「どの段階での連携が歓迎されるか」をメンテナーへ相談する形が最も合意形成しやすいため。
 
 ---
 
-## 投稿タイトル案
+## 投稿タイトル
 
 ```text
 bregonig.dll 互換の PCRE2 ラッパー（Win32/x64/ARM64 対応）の選択肢追加・連携についてのご相談
 ```
 
-## 投稿本文（そのまま貼り付け可能）
+## 投稿本文
 
 はじめまして。サクラエディタ 2.4.3（Unicode 版）の `bregonig.dll` と ABI 完全互換の PCRE2 ラッパー **[`bregonig-pcre2`](https://github.com/ShutenOishi/bregonig-pcre2)** を作成しました。
 
