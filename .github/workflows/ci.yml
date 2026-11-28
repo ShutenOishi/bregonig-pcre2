@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Optional existing or new tag (e.g. v1.0.0) to publish/attach DLL zips to GitHub Releases"
+        description: "Optional existing or new tag (e.g. v1.1.0) to publish/attach DLL zips & SHA256SUMS.txt to GitHub Releases"
         required: false
         default: ""
 
@@ -43,12 +43,14 @@ jobs:
           cmake -S . -B build-${{ matrix.pkg_suffix }}
           -G "Visual Studio 17 2022" -A ${{ matrix.arch }}
           -DBREGONIG_STATIC_PCRE2=${{ matrix.static_pcre2 }}
+          -DBREGONIG_STATIC_CRT=ON
           -DBREGONIG_BUILD_TESTS=ON
+          -DBREGONIG_BUILD_BENCHMARKS=ON
 
       - name: Build Release (${{ matrix.pkg_suffix }})
         run: cmake --build build-${{ matrix.pkg_suffix }} --config Release
 
-      - name: Verify DLL exports & PCRE2 link mode (${{ matrix.pkg_suffix }})
+      - name: Verify DLL exports, link mode, static CRT & version info (${{ matrix.pkg_suffix }})
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -60,23 +62,37 @@ jobs:
           Write-Host "Using dumpbin: $dumpbin"
           $dll = "build-${{ matrix.pkg_suffix }}/bin/Release/bregonig.dll"
           if (-not (Test-Path $dll)) { throw "bregonig.dll not found at $dll" }
+
+          # Verify version resource (.rc)
+          $vi = (Get-Item $dll).VersionInfo
+          Write-Host "VersionInfo: ProductName=$($vi.ProductName) FileVersion=$($vi.FileVersion) Desc=$($vi.FileDescription)"
+          if (-not $vi.FileVersion) { throw "Missing embedded version resource in bregonig.dll" }
+
+          # Verify undecorated exports
           $exports = & $dumpbin /EXPORTS $dll | Out-String
           Write-Host $exports
           foreach ($fn in @("BRegexpVersionW","BMatchW","BMatchExW","BSubstW","BSubstExW","BRegfreeW","BTransW","BSplitW")) {
             if ($exports -notmatch [regex]::Escape($fn)) { throw "Missing undecorated export: $fn" }
           }
+
+          # Verify dependents (PCRE2 link mode + no VCRUNTIME140/MSVCP140 dependency)
           $deps = & $dumpbin /DEPENDENTS $dll | Out-String
           Write-Host $deps
+          if ($deps -match "VCRUNTIME140|MSVCP140") {
+            throw "bregonig.dll unexpectedly depends on dynamic VC++ runtime (VCRUNTIME140/MSVCP140)"
+          }
           if ("${{ matrix.static_pcre2 }}" -eq "ON") {
             if ($deps -match "pcre2-16\.dll") { throw "Standalone bregonig.dll unexpectedly depends on pcre2-16.dll" }
-            Write-Host "All 8 exports present and standalone (no pcre2-16.dll dependency) confirmed."
+            Write-Host "Verified: 8 exports, standalone (no pcre2-16.dll), static CRT, version resource."
           } else {
             if ($deps -notmatch "pcre2-16\.dll") { throw "bregonig.dll does not dynamically depend on pcre2-16.dll" }
-            Write-Host "All 8 exports present and pcre2-16.dll dynamic dependency confirmed."
+            Write-Host "Verified: 8 exports, dynamic pcre2-16.dll link, static CRT, version resource."
           }
 
-      - name: Run unit tests (${{ matrix.pkg_suffix }})
-        run: ctest --test-dir build-${{ matrix.pkg_suffix }} -C Release --output-on-failure
+      - name: Run unit tests & benchmark (${{ matrix.pkg_suffix }})
+        run: |
+          ctest --test-dir build-${{ matrix.pkg_suffix }} -C Release --output-on-failure
+          ./build-${{ matrix.pkg_suffix }}/bin/Release/bench_bregonig.exe
 
       - name: Package DLLs (${{ matrix.pkg_suffix }})
         shell: pwsh
@@ -105,16 +121,20 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libpcre2-dev ninja-build
 
       - name: Configure & Build (Dynamic)
-        run: cmake -S . -B build-linux -G Ninja -DBREGONIG_USE_SYSTEM_PCRE2=ON -DBREGONIG_BUILD_TESTS=ON && cmake --build build-linux
+        run: cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DBREGONIG_USE_SYSTEM_PCRE2=ON -DBREGONIG_BUILD_TESTS=ON -DBREGONIG_BUILD_BENCHMARKS=ON && cmake --build build-linux
 
-      - name: Run unit tests (Dynamic)
-        run: ctest --test-dir build-linux --output-on-failure
+      - name: Run unit tests & benchmark (Dynamic)
+        run: |
+          ctest --test-dir build-linux --output-on-failure
+          ./build-linux/bin/bench_bregonig
 
       - name: Configure & Build (Standalone Static PCRE2)
-        run: cmake -S . -B build-linux-standalone -G Ninja -DBREGONIG_STATIC_PCRE2=ON -DBREGONIG_USE_SYSTEM_PCRE2=OFF -DBREGONIG_BUILD_TESTS=ON && cmake --build build-linux-standalone
+        run: cmake -S . -B build-linux-standalone -G Ninja -DCMAKE_BUILD_TYPE=Release -DBREGONIG_STATIC_PCRE2=ON -DBREGONIG_USE_SYSTEM_PCRE2=OFF -DBREGONIG_BUILD_TESTS=ON -DBREGONIG_BUILD_BENCHMARKS=ON && cmake --build build-linux-standalone
 
-      - name: Run unit tests (Standalone Static PCRE2)
-        run: ctest --test-dir build-linux-standalone --output-on-failure
+      - name: Run unit tests & benchmark (Standalone Static PCRE2)
+        run: |
+          ctest --test-dir build-linux-standalone --output-on-failure
+          ./build-linux-standalone/bin/bench_bregonig
 
   release:
     needs: [ windows-msvc, linux-gcc ]
@@ -129,15 +149,21 @@ jobs:
           path: release-assets
           merge-multiple: true
 
+      - name: Generate SHA256SUMS.txt
+        working-directory: release-assets
+        run: |
+          sha256sum bregonig-pcre2-*.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
       - name: Publish or update GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/*.zip --clobber
+            gh release upload "$TAG" release-assets/*.zip release-assets/SHA256SUMS.txt --clobber
           else
-            gh release create "$TAG" release-assets/*.zip \
+            gh release create "$TAG" release-assets/*.zip release-assets/SHA256SUMS.txt \
               --title "bregonig-pcre2 $TAG" \
               --generate-notes
           fi
