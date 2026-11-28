@@ -31,14 +31,16 @@ This page compares the standard [`bregonig.dll`](https://github.com/k-takata/bre
 
 ## Benchmark Results (`bench_bregonig`)
 
-Measured using the bundled reproducible benchmark (`tests/bench_bregonig.cpp`, PCRE2 10.49, Release build with SLJIT enabled on x86_64):
+Measured **on the same machine, inside a single job** by the GitHub Actions `benchmark-comparison` job (`windows-2022`, Win32 / x86 Release builds; [CI run log](https://github.com/ShutenOishi/bregonig-pcre2/actions/runs/46094761192)). The original `bregonig.dll` is the genuine DLL taken from the official Sakura Editor 2.4.3 distribution; its version string is `bregonig.dll Ver.4.20 with Onigmo 6.2.0`. The bundled benchmark (`tests/bench_bregonig.cpp`, PCRE2 10.49 with SLJIT) loads each target DLL dynamically. Hit/substitution counts are identical for all three.
 
-| Benchmark Scenario | Dynamic Build (PCRE2 10.49) | Standalone Build (PCRE2 10.49) | Notes |
-| --- | ---: | ---: | --- |
-| **1. Grep-style line match** (100,000 lines, cached + JIT) | **3.81 ms** | **3.92 ms** | 10,000 matches |
-| **2. Unicode `\p{Han}` + Emoji search** (100,000 lines) | **5.56 ms** | **5.38 ms** | 10,000 matches (zero-copy UTF-16) |
-| **3. Global substitution + `\U` backrefs** (20,000 lines) | **5.84 ms** | **6.24 ms** | 40,000 replacements |
-| **4. ReDoS guard** (`/(a+)+$/` vs `'a'×30+'b'`) | **0.64 ms** | **0.65 ms** | Aborts safely with error (`rc=-1`) |
+| Benchmark Scenario | Original `bregonig.dll` (Onigmo 6.2.0) | Dynamic Build (PCRE2 10.49) | Standalone Build (PCRE2 10.49) | Speedup (Dynamic / Standalone) |
+| --- | ---: | ---: | ---: | ---: |
+| **1. Grep-style line match** (100,000 lines, cached) | 22.98 ms | **8.28 ms** | **6.87 ms** | **2.78x / 3.34x** |
+| **2. Unicode `\p{Han}` + Emoji search** (100,000 lines) | 38.00 ms | **8.77 ms** | **7.66 ms** | **4.33x / 4.96x** |
+| **3. Global substitution + `\U` backrefs** (20,000 lines) | 51.65 ms | **10.26 ms** | **9.90 ms** | **5.03x / 5.22x** |
+| **4. ReDoS guard** (`/(a+)+$/` vs `'a'x30+'b'`) | > 3,000 ms (timeout, no match limit) | **0.60 ms** | **0.77 ms** | **>5,000x / >3,896x** |
+
+Notes: Scenarios 1-2 report 10,000 hits and Scenario 3 reports 40,000 substitutions for all three DLLs. In Scenario 4 the original `bregonig.dll` did not finish within 3 seconds (no match limit), while `bregonig-pcre2` aborts safely in under 1 ms with an error (`rc=-1`) thanks to its backtrack limit. Dynamic vs. standalone performance is within measurement noise.
 
 ## Key Benefits
 
