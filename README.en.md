@@ -8,7 +8,7 @@ Available in **two distribution flavors**:
 
 - **Standalone build (`win32-standalone.zip` / `x64-standalone.zip` — 1 file):** Statically embeds PCRE2 into a single **`bregonig.dll`** — drop-in 1-file replacement just like the original `bregonig.dll`.
 - **Dynamic-link build (`win32.zip` / `x64.zip` — 2 files):** Separates `bregonig.dll` and `pcre2-16.dll`. Future PCRE2 upgrades only require **replacing `pcre2-16.dll`**.
-- **Fast, Safe & Zero Extra Runtime (both builds):** SLJIT acceleration (**~2.8x–5.2x faster** than bundled `bregonig.dll`), ReDoS backtracking limits, invalid UTF-16 tolerance (`PCRE2_MATCH_INVALID_UTF`), static CRT (`/MT` — no `VCRUNTIME140.dll` required), and MSVC LTCG optimization.
+- **Fast, Safe & Zero Extra Runtime (both builds):** SLJIT acceleration (**~3.9x–5.6x faster** than bundled `bregonig.dll`), ReDoS backtracking limits, invalid UTF-16 tolerance (`PCRE2_MATCH_INVALID_UTF`), static CRT (`/MT` — no `VCRUNTIME140.dll` required), and MSVC LTCG optimization.
 
 > See **[Before & After Comparison & Benchmarks](docs/comparison.en.md)** for full feature and Windows benchmark details.
 

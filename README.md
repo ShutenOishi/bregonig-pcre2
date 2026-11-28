@@ -8,7 +8,7 @@
 
 - **単体版（`win32-standalone.zip` / `x64-standalone.zip` — 1 ファイル構成）:** PCRE2 を内蔵した **`bregonig.dll` 1 ファイルのみ**。従来の `bregonig.dll` と同じ 1 ファイル差し替えだけで導入できます。
 - **動的リンク版（`win32.zip` / `x64.zip` — 2 ファイル構成）:** `bregonig.dll` と `pcre2-16.dll` を分離。将来の PCRE2 更新時は **`pcre2-16.dll` を上書きするだけ** で最新化できます。
-- **高速・安全・追加ランタイム不要（両版共通）:** SLJIT による高速検索（標準 `bregonig.dll` 比 **約 2.8〜5.2 倍**）、ReDoS（破滅的バックトラック）遮断、不正 UTF-16 耐性（`PCRE2_MATCH_INVALID_UTF`）、静的 CRT（`/MT` — `VCRUNTIME140.dll` 不要）、LTCG 最適化を備えています。
+- **高速・安全・追加ランタイム不要（両版共通）:** SLJIT による高速検索（標準 `bregonig.dll` 比 **約 3.9〜5.6 倍**）、ReDoS（破滅的バックトラック）遮断、不正 UTF-16 耐性（`PCRE2_MATCH_INVALID_UTF`）、静的 CRT（`/MT` — `VCRUNTIME140.dll` 不要）、LTCG 最適化を備えています。
 
 > 標準の `bregonig.dll` との詳しい違い・Windows 同一環境での実測ベンチマークは **[導入前後の機能比較表](docs/comparison.md)** をご覧ください。
 
