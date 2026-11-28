@@ -31,16 +31,16 @@ This page compares the standard [`bregonig.dll`](https://github.com/k-takata/bre
 
 ## Benchmark Results (`bench_bregonig`)
 
-Measured **on the same machine, inside a single job** by the GitHub Actions `benchmark-comparison` job (`windows-2022`, Win32 / x86 Release builds; [CI run log](https://github.com/ShutenOishi/bregonig-pcre2/actions/runs/46094761192)). The original `bregonig.dll` is the genuine DLL taken from the official Sakura Editor 2.4.3 distribution; its version string is `bregonig.dll Ver.4.20 with Onigmo 6.2.0`. The bundled benchmark (`tests/bench_bregonig.cpp`, PCRE2 10.49 with SLJIT) loads each target DLL dynamically. Hit/substitution counts are identical for all three.
+Measured **on the same machine, inside a single job** by the GitHub Actions `benchmark-comparison` job (`windows-2022`, Win32 / x86 Release builds; [CI run log](https://github.com/ShutenOishi/bregonig-pcre2/actions/runs/46103767024)). The original `bregonig.dll` is the genuine DLL taken from the official Sakura Editor 2.4.3 distribution; its version string is `bregonig.dll Ver.4.20 with Onigmo 6.2.0`. The bundled benchmark (`tests/bench_bregonig.cpp`, PCRE2 10.49 with SLJIT) loads each target DLL dynamically. Each figure is the **median** of 5 trials after 1 warmup pass (IQR in parentheses). Hit/substitution counts are identical for all three.
 
 | Benchmark Scenario | Original `bregonig.dll` (Onigmo 6.2.0) | Dynamic Build (PCRE2 10.49) | Standalone Build (PCRE2 10.49) | Speedup (Dynamic / Standalone) |
 | --- | ---: | ---: | ---: | ---: |
-| **1. Grep-style line match** (100,000 lines, cached) | 22.98 ms | **8.28 ms** | **6.87 ms** | **2.78x / 3.34x** |
-| **2. Unicode `\p{Han}` + Emoji search** (100,000 lines) | 38.00 ms | **8.77 ms** | **7.66 ms** | **4.33x / 4.96x** |
-| **3. Global substitution + `\U` backrefs** (20,000 lines) | 51.65 ms | **10.26 ms** | **9.90 ms** | **5.03x / 5.22x** |
-| **4. ReDoS guard** (`/(a+)+$/` vs `'a'x30+'b'`) | > 3,000 ms (timeout, no match limit) | **0.60 ms** | **0.77 ms** | **>5,000x / >3,896x** |
+| **1. Grep-style line match** (500,000 lines, cached) | 113.97 ms (IQR 3.00) | **29.08 ms** (IQR 0.50) | **28.13 ms** (IQR 0.57) | **3.92x / 4.05x** |
+| **2. Unicode `\p{Han}` + Emoji search** (500,000 lines) | 189.81 ms (IQR 1.76) | **35.14 ms** (IQR 0.31) | **34.06 ms** (IQR 0.80) | **5.40x / 5.57x** |
+| **3. Global substitution + `\U` backrefs** (250,000 lines) | 486.98 ms (IQR 0.58) | **122.06 ms** (IQR 1.03) | **104.09 ms** (IQR 2.64) | **3.99x / 4.68x** |
+| **4. ReDoS guard** (`/(a+)+$/` vs `'a'x30+'b'`) | > 3,000 ms (timeout, no match limit) | **0.54 ms** (IQR 0.00) | **0.55 ms** (IQR 0.01) | **>5,555x / >5,454x** |
 
-Notes: Scenarios 1-2 report 10,000 hits and Scenario 3 reports 40,000 substitutions for all three DLLs. In Scenario 4 the original `bregonig.dll` did not finish within 3 seconds (no match limit), while `bregonig-pcre2` aborts safely in under 1 ms with an error (`rc=-1`) thanks to its backtrack limit. In Win32 measurements the standalone build is slightly faster than the dynamic build, though the difference is negligible in everyday interactive use.
+Notes: Scenarios 1-2 report 50,000 hits and Scenario 3 reports 500,000 substitutions for all three DLLs. In Scenario 4 the original `bregonig.dll` did not finish within 3 seconds (no match limit), while `bregonig-pcre2` aborts safely in under 1 ms with an error (`rc=-1`) thanks to its backtrack limit. In Win32 measurements the standalone build is slightly faster than the dynamic build, though the difference is negligible in everyday interactive use.
 
 ## Key Benefits
 
