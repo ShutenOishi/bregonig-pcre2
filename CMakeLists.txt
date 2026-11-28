@@ -216,11 +216,17 @@ if(BREGONIG_BUILD_TESTS)
 endif()
 
 # ---------------------------------------------------------------------------
-# Micro-benchmark
+# Micro-benchmark (loads any bregonig.dll dynamically on Windows for A/B comparison)
 # ---------------------------------------------------------------------------
 if(BREGONIG_BUILD_BENCHMARKS)
     add_executable(bench_bregonig tests/bench_bregonig.cpp)
-    target_link_libraries(bench_bregonig PRIVATE bregonig)
+    if(WIN32)
+        target_include_directories(bench_bregonig PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
+        add_dependencies(bench_bregonig bregonig)
+    else()
+        find_package(Threads REQUIRED)
+        target_link_libraries(bench_bregonig PRIVATE bregonig Threads::Threads)
+    endif()
 
     if(MSVC)
         target_compile_options(bench_bregonig PRIVATE /W4 /utf-8)
