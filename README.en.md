@@ -1,6 +1,6 @@
 # bregonig-pcre2
 
-[日本語](README.md) | [English](README.en.md) | **[Before & After Feature Comparison](docs/comparison.en.md)** | **[Releases (Download)](https://github.com/ShutenOishi/bregonig-pcre2/releases)**
+[日本語](README.md) | [English](README.en.md) | **[Before & After Comparison & Benchmarks](docs/comparison.en.md)** | **[Releases (Download)](https://github.com/ShutenOishi/bregonig-pcre2/releases)**
 
 A drop-in **`bregonig.dll`-compatible PCRE2 wrapper DLL** for **Sakura Editor 2.4.3 (Unicode / UTF-16LE)**.
 
@@ -8,22 +8,22 @@ Available in **two distribution flavors**:
 
 - **Dynamic-link build (`win32.zip` / `x64.zip` — 2 files):** Separates `bregonig.dll` and `pcre2-16.dll`. Future PCRE2 upgrades only require **replacing `pcre2-16.dll`**.
 - **Standalone build (`win32-standalone.zip` / `x64-standalone.zip` — 1 file):** Statically embeds PCRE2 into a single **`bregonig.dll`** — drop-in 1-file replacement just like the original `bregonig.dll`.
-- **Fast & Safe (both builds):** Combines SLJIT acceleration with backtracking limits (`MATCH_LIMIT` / `MATCH_LIMIT_DEPTH`) so ReDoS patterns do not freeze the editor.
+- **Fast, Safe & Zero Extra Runtime (both builds):** Combines SLJIT acceleration, ReDoS backtracking limits, invalid UTF-16 tolerance (`PCRE2_MATCH_INVALID_UTF`), and static CRT (`/MT` — no `VCRUNTIME140.dll` required).
 
-> See the **[Before & After Feature Comparison](docs/comparison.en.md)** for a full breakdown against the bundled `bregonig.dll` and between the dynamic vs. standalone builds.
+> See **[Before & After Comparison & Benchmarks](docs/comparison.en.md)** for full feature and performance details.
 
 ## Installation (Sakura Editor 2.4.3)
 
 1. Close all running instances of Sakura Editor 2.4.3.
 2. Back up the existing `bregonig.dll` in your Sakura Editor folder (next to `sakura.exe`), e.g. rename it to `bregonig.dll.bak`.
-3. Download a **Win32 (x86)** archive from [Releases](https://github.com/ShutenOishi/bregonig-pcre2/releases) and copy the DLL file(s) into the same folder as `sakura.exe` (use the `x64` archive if you run an x64 build of Sakura Editor):
+3. Download a **Win32 (x86)** archive from [Releases](https://github.com/ShutenOishi/bregonig-pcre2/releases) (optionally verify with `SHA256SUMS.txt`) and copy the DLL file(s) into the same folder as `sakura.exe` (use `x64` if running a 64-bit build of Sakura Editor):
 
 | Archive (Win32 / Standard Sakura Editor 2.4.3) | Files to Copy | Best For |
 | --- | --- | --- |
-| `bregonig-pcre2-win32.zip` (Dynamic) | `bregonig.dll` + `pcre2-16.dll` | Upgrading PCRE2 later by simply replacing `pcre2-16.dll` |
 | `bregonig-pcre2-win32-standalone.zip` (Standalone) | `bregonig.dll` only | Simple single-file drop-in deployment |
+| `bregonig-pcre2-win32.zip` (Dynamic) | `bregonig.dll` + `pcre2-16.dll` | Upgrading PCRE2 later by simply replacing `pcre2-16.dll` |
 
-4. Launch Sakura Editor and open the Search dialog (`Ctrl+F`) or **Help → About**. Confirm the regex library reports:
+4. Launch Sakura Editor and open the Search dialog (`Ctrl+F`) or **Help → About** to confirm (you can also inspect version metadata via Windows File Properties → Details):
    ```text
    Bregonig-PCRE2 (PCRE2 10.49)
    ```
@@ -37,6 +37,7 @@ Once installed, enable "Regular Expression" in Sakura Editor's Search (`Ctrl+F`)
 | Match Japanese characters | `\p{Han}+` / `\p{Hiragana}+` | — | Unicode character properties |
 | Match emoji / surrogate pairs | `(😀\|🍣)+` | — | Native UTF-16 surrogate-pair handling |
 | Reorder captured groups | `([a-z]+)=([0-9]+)` | `\2:\1` or `$2:$1` | Supports `\1`–`\9`, `$1`–`$99`, `$0`, `$&` |
+| Named capture replacement | `(?<k>[a-z]+)=(?<v>[0-9]+)` | `$+{v}:$+{k}` | Supports Perl `$+{name}` and PCRE2 `${name}` |
 | Change case in replacements | `([a-z]+)_([A-Z]+)` | `\U$1\E-\L$2\E` | Supports `\U`, `\L`, `\u`, `\l`, `\E` |
 | Insert tabs or newlines | `,` | `\t` / `\r\n` | Expands `\r`, `\n`, `\t`, etc. |
 
@@ -53,7 +54,7 @@ Once installed, enable "Regular Expression" in Sakura Editor's Search (`Ctrl+F`)
 
 ### ReDoS Protection Behavior
 
-If a catastrophic backtracking pattern such as `(a+)+$` is evaluated, the wrapper stops safely once `MATCH_LIMIT` (200,000) or `MATCH_LIMIT_DEPTH` (5,000) is reached and returns an error message instead of hanging Sakura Editor.
+If a catastrophic backtracking pattern such as `(a+)+$` is evaluated, the wrapper stops safely once `MATCH_LIMIT` (200,000) or `MATCH_LIMIT_DEPTH` (5,000) is reached (typically under 1 ms) and returns an error message instead of hanging Sakura Editor.
 
 ## Upgrading PCRE2 in the Future
 
@@ -63,9 +64,9 @@ If a catastrophic backtracking pattern such as `(a+)+$` is evaluated, the wrappe
 ## FAQ & Notes
 
 - **Win32 (x86) vs x64:** Official Sakura Editor 2.4.3 releases are **Win32 (x86)**. Use the Win32 build unless you specifically run an x64 build of Sakura Editor.
-- **Is the standalone build faster than the dynamic build?** Search/replace speed is virtually identical because matching time is dominated by PCRE2/SLJIT internals. Choose Dynamic for effortless `pcre2-16.dll` upgrades, or Standalone for 1-file simplicity.
+- **Do I need the Visual C++ Redistributable?** No — release binaries are built with static CRT (`/MT`) and have no dependency on `VCRUNTIME140.dll`.
+- **Is the standalone build faster than the dynamic build?** Search/replace speed is virtually identical (see [Comparison & Benchmarks](docs/comparison.en.md)).
 - **Rolling back:** Delete the placed `bregonig.dll` (and `pcre2-16.dll` if using the dynamic build), then restore your backed-up original `bregonig.dll`.
-- **Compatibility details:** See **[Before & After Feature Comparison](docs/comparison.en.md)**.
 
 ---
 
@@ -74,7 +75,8 @@ If a catastrophic backtracking pattern such as `(a+)+$` is evaluated, the wrappe
 ### Architecture
 
 - **Dynamic & Static PCRE2 Modes:** Defaults to dynamic linking (`BREGONIG_STATIC_PCRE2=OFF`) against `pcre2-16.dll`. Setting `-DBREGONIG_STATIC_PCRE2=ON` links `pcre2-16-static` (`PCRE2_STATIC`) to emit a single self-contained `bregonig.dll`.
-- **Zero-Copy UTF-16:** Uses `PCRE2_CODE_UNIT_WIDTH 16` to pass `wchar_t*` directly without UTF-16 ↔ UTF-8 conversion.
+- **Static CRT (`/MT`) & Version Resource (`.rc`):** FetchContent builds default to `BREGONIG_STATIC_CRT=ON` (`/MT`) so DLLs run without `VCRUNTIME140.dll`. `src/bregonig.rc.in` embeds standard Windows version metadata.
+- **Zero-Copy UTF-16 & Invalid UTF-16 Tolerance:** Uses `PCRE2_CODE_UNIT_WIDTH 16` with `PCRE2_UTF | PCRE2_MATCH_INVALID_UTF` to handle surrogate pairs and files containing lone surrogates safely.
 - **`BREGEXP_W` ABI Compatibility:** Matches [`k-takata/bregonig`](https://github.com/k-takata/bregonig) (`bregexp.h`) and Sakura Editor (`CBregexpDll2.h`), embedding `BREGEXP_W` at offset `0` of internal `BregPcre2Handle`.
 - **Caching, JIT & CRT Safety:** Reuses compiled `pcre2_code_16*` on identical patterns or `str == nullptr`, attempts `pcre2_jit_compile_16(..., PCRE2_JIT_COMPLETE)` with automatic fallback, and frees all PCRE2 objects strictly via PCRE2 APIs.
 
@@ -92,29 +94,31 @@ If a catastrophic backtracking pattern such as `(a+)+$` is evaluated, the wrappe
 
 ```text
 bregonig-pcre2/
-├── CMakeLists.txt              # Win32 (x86) & x64, dynamic & standalone CMake build
+├── CMakeLists.txt              # Win32 (x86) & x64, dynamic & standalone, /MT, .rc CMake build
 ├── CMakePresets.json           # Visual Studio Win32 / x64 × dynamic / standalone presets
 ├── LICENSE                     # MIT License
 ├── README.md                   # Japanese documentation (primary)
 ├── README.en.md                # English documentation (this file)
-├── .github/workflows/ci.yml    # GitHub Actions CI & Release workflow
+├── .github/workflows/ci.yml    # GitHub Actions CI & Release workflow (with SHA256SUMS.txt)
 ├── docs/
-│   ├── comparison.md           # Before/After comparison (Japanese)
-│   ├── comparison.en.md        # Before/After comparison (English)
+│   ├── comparison.md           # Before/After comparison & benchmarks (Japanese)
+│   ├── comparison.en.md        # Before/After comparison & benchmarks (English)
 │   └── ci-workflow.yml         # Canonical CI workflow template
 ├── include/
 │   └── bregonig.h              # Public ABI-compatible BREGEXP_W header
 ├── src/
 │   ├── bregonig.def            # Undecorated __cdecl export definitions
+│   ├── bregonig.rc.in          # Windows DLL version resource template
 │   ├── bregonig_internal.hpp   # Internal wrapper handle & parser declarations
 │   ├── pattern_parser.cpp      # Perl-style delimiter parser & replacement pre-processor
 │   ├── pcre2_wrapper.cpp       # PCRE2-16 wrapper implementation
 │   └── dllmain.cpp             # Windows DllMain
 └── tests/
-    └── test_bregonig.cpp       # Standalone C++ unit test suite
+    ├── test_bregonig.cpp       # Standalone C++ unit test suite
+    └── bench_bregonig.cpp      # Reproducible C++ micro-benchmark
 ```
 
-### Building & Testing from Source
+### Building, Testing & Benchmarking from Source
 
 #### Windows (MSVC / Visual Studio 2022) — Win32 (x86) Dynamic (2 files)
 
@@ -122,6 +126,7 @@ bregonig-pcre2/
 cmake -S . -B build-win32 -G "Visual Studio 17 2022" -A Win32
 cmake --build build-win32 --config Release
 ctest --test-dir build-win32 -C Release --output-on-failure
+.\build-win32\bin\Release\bench_bregonig.exe
 ```
 
 #### Windows (MSVC / Visual Studio 2022) — Win32 (x86) Standalone (1 file)
@@ -130,6 +135,7 @@ ctest --test-dir build-win32 -C Release --output-on-failure
 cmake -S . -B build-win32-standalone -G "Visual Studio 17 2022" -A Win32 -DBREGONIG_STATIC_PCRE2=ON
 cmake --build build-win32-standalone --config Release
 ctest --test-dir build-win32-standalone -C Release --output-on-failure
+.\build-win32-standalone\bin\Release\bench_bregonig.exe
 ```
 
 Use `-A x64` for 64-bit builds.
@@ -145,23 +151,25 @@ cmake --build build-win32 --config Release
 ctest --test-dir build-win32 -C Release --output-on-failure
 ```
 
-#### Linux Unit Test Build (GCC / Ninja)
+#### Linux Unit Tests & Benchmarks (GCC / Ninja)
 
 ```bash
 # Dynamic link build
-cmake -S . -B build-linux -G Ninja -DBREGONIG_USE_SYSTEM_PCRE2=ON
+cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DBREGONIG_USE_SYSTEM_PCRE2=ON
 cmake --build build-linux
 ctest --test-dir build-linux --output-on-failure -V
+./build-linux/bin/bench_bregonig
 
 # Standalone static-PCRE2 build
-cmake -S . -B build-linux-standalone -G Ninja -DBREGONIG_STATIC_PCRE2=ON
+cmake -S . -B build-linux-standalone -G Ninja -DCMAKE_BUILD_TYPE=Release -DBREGONIG_STATIC_PCRE2=ON
 cmake --build build-linux-standalone
 ctest --test-dir build-linux-standalone --output-on-failure -V
+./build-linux-standalone/bin/bench_bregonig
 ```
 
 ### GitHub Actions CI & Automated Releases
 
-`.github/workflows/ci.yml` (canonical copy: `docs/ci-workflow.yml`) builds and tests all 4 Windows MSVC targets (`win32`, `win32-standalone`, `x64`, `x64-standalone`) plus Linux GCC, and attaches all 4 ZIP archives to GitHub Releases on `v*` tags or manual `workflow_dispatch` runs.
+`.github/workflows/ci.yml` (canonical copy: `docs/ci-workflow.yml`) builds and verifies all 4 Windows MSVC targets (`win32`, `win32-standalone`, `x64`, `x64-standalone`) — including undecorated exports, static CRT (`/MT`), embedded version resources, unit tests, and benchmarks — plus Linux GCC, and attaches all 4 ZIP archives along with `SHA256SUMS.txt` to GitHub Releases.
 
 ## License
 

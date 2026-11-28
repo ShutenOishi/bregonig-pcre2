@@ -77,7 +77,6 @@ void test_match_basic_japanese_and_surrogate_pairs() {
     breg_wchar_t msg[BREGEXP_MAX_ERROR_MESSAGE_LEN] = {};
 
     // Japanese + emoji surrogate pairs (😀 U+1F600, 🍣 U+1F363) + CJK Ext B (𠮷 U+20BB7)
-    // Using UTF-16 escape sequences to stay 100% portable across compilers
     const breg_string text = BSTR("サクラエディタ\xD83D\xDE00テスト\xD83C\xDF63\xD842\xDFB7野家");
     const breg_string pat  = BSTR("/(\xD83D\xDE00)([^\xD83C\xDF63]+)(\xD83C\xDF63)(\xD842\xDFB7)/k");
 
@@ -177,6 +176,70 @@ void test_subst_single_global_backrefs_and_escapes() {
     BRegfreeW(rx);
 }
 
+void test_sakura_edge_cases_and_invalid_utf16() {
+    std::cout << "Running test_sakura_edge_cases_and_invalid_utf16...\n";
+    BREGEXP_W* rx = nullptr;
+    breg_wchar_t msg[BREGEXP_MAX_ERROR_MESSAGE_LEN] = {};
+
+    // 1. Invalid UTF-16 (lone high surrogate 0xD800 and lone low surrogate 0xDC00).
+    //    With PCRE2_MATCH_INVALID_UTF, valid substrings around lone surrogates must
+    //    match cleanly without returning a UTF-16 validation error.
+    breg_string broken_utf16;
+    broken_utf16.push_back(static_cast<breg_wchar_t>(0xD800));
+    broken_utf16.append(BSTR("Sakura"));
+    broken_utf16.push_back(static_cast<breg_wchar_t>(0xDC00));
+    broken_utf16.append(BSTR("2026"));
+
+    const breg_string pat_inv1 = BSTR("/(Sakura)/k");
+    int rc = BMatchW(pat_inv1.c_str(), broken_utf16.data(), broken_utf16.data() + broken_utf16.size(), &rx, msg);
+    CHECK(rc == 1);
+    CHECK(msg[0] == 0);
+    CHECK(slice(rx->startp[1], rx->endp[1]) == BSTR("Sakura"));
+
+    const breg_string pat_inv2 = BSTR("/(2026)/k");
+    rc = BMatchW(pat_inv2.c_str(), broken_utf16.data(), broken_utf16.data() + broken_utf16.size(), &rx, msg);
+    CHECK(rc == 1);
+    CHECK(msg[0] == 0);
+    CHECK(slice(rx->startp[1], rx->endp[1]) == BSTR("2026"));
+
+    // 2. Sakura Editor 0xFFFF delimiter (WCODE::BREGEXP_DELIMITER)
+    breg_string sakura_pat;
+    sakura_pat.push_back(static_cast<breg_wchar_t>('m'));
+    sakura_pat.push_back(static_cast<breg_wchar_t>(0xFFFF));
+    sakura_pat.append(BSTR("foo/bar#baz"));
+    sakura_pat.push_back(static_cast<breg_wchar_t>(0xFFFF));
+    sakura_pat.append(BSTR("km"));
+
+    const breg_string text_delim = BSTR("xx foo/bar#baz yy");
+    rc = BMatchW(sakura_pat.c_str(), text_delim.data(), text_delim.data() + text_delim.size(), &rx, msg);
+    CHECK(rc == 1);
+    CHECK(slice(rx->startp[0], rx->endp[0]) == BSTR("foo/bar#baz"));
+
+    // 3. Zero-length match (lookahead / ^)
+    const breg_string text_zero = BSTR("hello world");
+    const breg_string pat_zero  = BSTR("/(?=world)/");
+    rc = BMatchW(pat_zero.c_str(), text_zero.data(), text_zero.data() + text_zero.size(), &rx, msg);
+    CHECK(rc == 1);
+    CHECK(rx->startp[0] == text_zero.data() + 6);
+    CHECK(rx->endp[0] == text_zero.data() + 6);
+
+    // 4. Escaped backslash + digit (\\1 must be literal "\1", not backreference)
+    const breg_string text_esc = BSTR("abc");
+    const breg_string pat_esc  = BSTR("s/(abc)/\\\\1=$1/");
+    rc = BSubstW(pat_esc.c_str(), text_esc.data(), text_esc.data() + text_esc.size(), &rx, msg);
+    CHECK(rc == 1);
+    CHECK(slice(rx->outp, rx->outendp) == BSTR("\\1=abc"));
+
+    // 5. Named capture group with Perl $+{name} replacement and \x{3042} Unicode escape
+    const breg_string text_named = BSTR("あ key=value");
+    const breg_string pat_named  = BSTR("s/\\x{3042} (?<k>[a-z]+)=(?<v>[a-z]+)/$+{v}:$+{k}/k");
+    rc = BSubstW(pat_named.c_str(), text_named.data(), text_named.data() + text_named.size(), &rx, msg);
+    CHECK(rc == 1);
+    CHECK(slice(rx->outp, rx->outendp) == BSTR("value:key"));
+
+    BRegfreeW(rx);
+}
+
 void test_cache_reuse_and_free() {
     std::cout << "Running test_cache_reuse_and_free...\n";
     BREGEXP_W* rx = nullptr;
@@ -237,6 +300,7 @@ int main() {
     test_match_basic_japanese_and_surrogate_pairs();
     test_match_ex_start_offset();
     test_subst_single_global_backrefs_and_escapes();
+    test_sakura_edge_cases_and_invalid_utf16();
     test_cache_reuse_and_free();
     test_redos_protection();
 

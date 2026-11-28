@@ -92,8 +92,9 @@ bool parse_flags(
     bool allow_global,
     ParsedPattern& out,
     std::u16string& err_msg) {
-    // Always enable PCRE2_UTF for safe UTF-16 / surrogate pair handling
-    uint32_t opts = PCRE2_UTF;
+    // Always enable PCRE2_UTF for UTF-16 surrogate pair safety, and
+    // PCRE2_MATCH_INVALID_UTF so files with lone surrogates can still be searched safely.
+    uint32_t opts = PCRE2_UTF | PCRE2_MATCH_INVALID_UTF;
     bool global = false;
     out.raw_options.assign(s + pos, s + len);
 
@@ -275,6 +276,12 @@ std::u16string translate_replacement_to_pcre2(const std::u16string& rep) {
                 // Escaped literal dollar in PCRE2_SUBSTITUTE_EXTENDED
                 result.append(u"$$");
                 ++i;
+                continue;
+            }
+            if (next == u'+' && i + 2 < n && rep[i + 2] == u'{') {
+                // Convert Perl $+{name} named capture reference to PCRE2 ${name}
+                result.append(u"${");
+                i += 2;
                 continue;
             }
         }

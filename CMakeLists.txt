@@ -1,7 +1,12 @@
 cmake_minimum_required(VERSION 3.20)
 
+# Enable CMAKE_MSVC_RUNTIME_LIBRARY policy (CMP0091)
+if(POLICY CMP0091)
+    cmake_policy(SET CMP0091 NEW)
+endif()
+
 project(bregonig_pcre2
-    VERSION 1.0.0
+    VERSION 1.1.0
     DESCRIPTION "bregonig.dll compatible PCRE2 wrapper DLL for Sakura Editor 2.4.3 (Unicode)"
     LANGUAGES C CXX
 )
@@ -10,7 +15,7 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
-# Keep DLLs and test executables in the same runtime output directory so
+# Keep DLLs and executables in the same runtime output directory so
 # dynamic-link builds load pcre2-16.dll from the same folder at runtime.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
@@ -19,7 +24,21 @@ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/lib")
 option(BREGONIG_STATIC_PCRE2 "Statically link PCRE2 into bregonig.dll (standalone 1-file DLL)" OFF)
 option(BREGONIG_USE_SYSTEM_PCRE2 "Use pre-installed / vcpkg PCRE2 instead of FetchContent" OFF)
 option(BREGONIG_BUILD_TESTS "Build C++ unit tests" ON)
+option(BREGONIG_BUILD_BENCHMARKS "Build C++ micro-benchmark executable" ON)
 set(BREGONIG_PCRE2_TAG "pcre2-10.49" CACHE STRING "PCRE2 Git tag to fetch when BREGONIG_USE_SYSTEM_PCRE2=OFF")
+
+# Default to static MSVC CRT (/MT) when building with FetchContent so the DLL works
+# on clean Windows systems without VC++ Redistributable (VCRUNTIME140.dll).
+if(BREGONIG_USE_SYSTEM_PCRE2)
+    set(_default_static_crt OFF)
+else()
+    set(_default_static_crt ON)
+endif()
+option(BREGONIG_STATIC_CRT "Link MSVC static runtime (/MT) to eliminate VCRUNTIME140.dll dependency" ${_default_static_crt})
+
+if(MSVC AND BREGONIG_STATIC_CRT)
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
 
 # ---------------------------------------------------------------------------
 # PCRE2 (16-bit): dynamic link (pcre2-16.dll) OR static link (standalone DLL)
@@ -71,7 +90,11 @@ else()
     set(PCRE2_SUPPORT_UNICODE ON CACHE BOOL "" FORCE)
     set(PCRE2_BUILD_TESTS OFF CACHE BOOL "" FORCE)
     set(PCRE2_BUILD_PCRE2GREP OFF CACHE BOOL "" FORCE)
-    set(PCRE2_STATIC_RUNTIME OFF CACHE BOOL "" FORCE)
+    if(MSVC AND BREGONIG_STATIC_CRT)
+        set(PCRE2_STATIC_RUNTIME ON CACHE BOOL "" FORCE)
+    else()
+        set(PCRE2_STATIC_RUNTIME OFF CACHE BOOL "" FORCE)
+    endif()
 
     FetchContent_Declare(
         pcre2
@@ -110,7 +133,20 @@ set(BREGONIG_SOURCES
 )
 
 if(WIN32)
-    list(APPEND BREGONIG_SOURCES src/bregonig.def)
+    if(BREGONIG_STATIC_PCRE2)
+        set(BREGONIG_BUILD_FLAVOR "Standalone / Static PCRE2")
+    else()
+        set(BREGONIG_BUILD_FLAVOR "Dynamic PCRE2")
+    endif()
+    configure_file(
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/bregonig.rc.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/bregonig.rc"
+        @ONLY
+    )
+    list(APPEND BREGONIG_SOURCES
+        src/bregonig.def
+        "${CMAKE_CURRENT_BINARY_DIR}/bregonig.rc"
+    )
 endif()
 
 add_library(bregonig SHARED ${BREGONIG_SOURCES})
@@ -168,7 +204,6 @@ if(BREGONIG_BUILD_TESTS)
     endif()
 
     if(WIN32 AND NOT BREGONIG_STATIC_PCRE2 AND TARGET ${BREGONIG_PCRE2_TARGET})
-        # Copy pcre2-16.dll alongside test_bregonig.exe and bregonig.dll for dynamic builds
         add_custom_command(TARGET test_bregonig POST_BUILD
             COMMAND ${CMAKE_COMMAND} -E copy_if_different
                 $<TARGET_FILE:${BREGONIG_PCRE2_TARGET}>
@@ -178,4 +213,18 @@ if(BREGONIG_BUILD_TESTS)
     endif()
 
     add_test(NAME bregonig_unit_tests COMMAND test_bregonig)
+endif()
+
+# ---------------------------------------------------------------------------
+# Micro-benchmark
+# ---------------------------------------------------------------------------
+if(BREGONIG_BUILD_BENCHMARKS)
+    add_executable(bench_bregonig tests/bench_bregonig.cpp)
+    target_link_libraries(bench_bregonig PRIVATE bregonig)
+
+    if(MSVC)
+        target_compile_options(bench_bregonig PRIVATE /W4 /utf-8)
+    else()
+        target_compile_options(bench_bregonig PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
 endif()
