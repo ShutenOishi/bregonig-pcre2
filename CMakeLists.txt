@@ -6,7 +6,7 @@ if(POLICY CMP0091)
 endif()
 
 project(bregonig_pcre2
-    VERSION 1.1.0
+    VERSION 1.2.0
     DESCRIPTION "bregonig.dll compatible PCRE2 wrapper DLL for Sakura Editor 2.4.3 (Unicode)"
     LANGUAGES C CXX
 )
@@ -25,6 +25,7 @@ option(BREGONIG_STATIC_PCRE2 "Statically link PCRE2 into bregonig.dll (standalon
 option(BREGONIG_USE_SYSTEM_PCRE2 "Use pre-installed / vcpkg PCRE2 instead of FetchContent" OFF)
 option(BREGONIG_BUILD_TESTS "Build C++ unit tests" ON)
 option(BREGONIG_BUILD_BENCHMARKS "Build C++ micro-benchmark executable" ON)
+option(BREGONIG_ENABLE_LTCG "Enable MSVC Link-Time Code Generation (/GL /LTCG /OPT:REF /OPT:ICF) in Release builds" ON)
 set(BREGONIG_PCRE2_TAG "pcre2-10.49" CACHE STRING "PCRE2 Git tag to fetch when BREGONIG_USE_SYSTEM_PCRE2=OFF")
 
 # Default to static MSVC CRT (/MT) when building with FetchContent so the DLL works
@@ -184,6 +185,10 @@ endif()
 
 if(MSVC)
     target_compile_options(bregonig PRIVATE /W4 /utf-8)
+    if(BREGONIG_ENABLE_LTCG)
+        target_compile_options(bregonig PRIVATE $<$<CONFIG:Release>:/GL>)
+        target_link_options(bregonig PRIVATE $<$<CONFIG:Release>:/LTCG /OPT:REF /OPT:ICF>)
+    endif()
 else()
     target_compile_options(bregonig PRIVATE -Wall -Wextra -Wpedantic)
 endif()
@@ -193,9 +198,10 @@ endif()
 # ---------------------------------------------------------------------------
 if(BREGONIG_BUILD_TESTS)
     enable_testing()
+    find_package(Threads REQUIRED)
 
     add_executable(test_bregonig tests/test_bregonig.cpp)
-    target_link_libraries(test_bregonig PRIVATE bregonig)
+    target_link_libraries(test_bregonig PRIVATE bregonig Threads::Threads)
 
     if(MSVC)
         target_compile_options(test_bregonig PRIVATE /W4 /utf-8)

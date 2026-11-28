@@ -6,17 +6,34 @@
 
 用途に合わせて **2 つの配布形式** から選べます：
 
-- **動的リンク版（`win32.zip` / `x64.zip` — 2 ファイル構成）:** `bregonig.dll` と `pcre2-16.dll` を分離。将来の PCRE2 更新時は **`pcre2-16.dll` を上書きするだけ** で最新化できます。
 - **単体版（`win32-standalone.zip` / `x64-standalone.zip` — 1 ファイル構成）:** PCRE2 を内蔵した **`bregonig.dll` 1 ファイルのみ**。従来の `bregonig.dll` と同じ 1 ファイル差し替えだけで導入できます。
-- **高速・安全・追加ランタイム不要（両版共通）:** SLJIT による高速検索、ReDoS（破滅的バックトラック）遮断、不正 UTF-16 耐性（`PCRE2_MATCH_INVALID_UTF`）、静的 CRT（`/MT` — `VCRUNTIME140.dll` 不要）を備えています。
+- **動的リンク版（`win32.zip` / `x64.zip` — 2 ファイル構成）:** `bregonig.dll` と `pcre2-16.dll` を分離。将来の PCRE2 更新時は **`pcre2-16.dll` を上書きするだけ** で最新化できます。
+- **高速・安全・追加ランタイム不要（両版共通）:** SLJIT による高速検索（標準 `bregonig.dll` 比 **約 2.8〜5.2 倍**）、ReDoS（破滅的バックトラック）遮断、不正 UTF-16 耐性（`PCRE2_MATCH_INVALID_UTF`）、静的 CRT（`/MT` — `VCRUNTIME140.dll` 不要）、LTCG 最適化を備えています。
 
-> 標準の `bregonig.dll` との詳しい違い・実測ベンチマークは **[導入前後の機能比較表](docs/comparison.md)** をご覧ください。
+> 標準の `bregonig.dll` との詳しい違い・Windows 同一環境での実測ベンチマークは **[導入前後の機能比較表](docs/comparison.md)** をご覧ください。
 
 ## 導入方法（サクラエディタ 2.4.3）
 
+### 方法 A: PowerShell スクリプトで自動導入・原状復帰（かんたん）
+
+同梱の [`scripts/install.ps1`](scripts/install.ps1) を使うと、サクラエディタフォルダの自動検出・既存 `bregonig.dll` のバックアップ・SHA-256 検証・配置・原状復帰まで 1 コマンドで完了します（実行前にサクラエディタを終了してください）。
+
+```powershell
+# 最新版（Win32 単体版 / サクラエディタ 2.4.3 標準版向け）を自動導入
+.\scripts\install.ps1
+
+# フォルダを明示指定して動的リンク版（2 ファイル）を導入する場合
+.\scripts\install.ps1 -SakuraDir "C:\Tools\sakura" -Flavor dynamic
+
+# 元の bregonig.dll へ原状復帰する場合
+.\scripts\install.ps1 -Uninstall
+```
+
+### 方法 B: 手動でダウンロードして配置
+
 1. サクラエディタ 2.4.3 が起動している場合は終了します。
 2. サクラエディタのインストールフォルダ（`sakura.exe` があるフォルダ）にある既存の `bregonig.dll` を、念のため `bregonig.dll.bak` などにリネームしてバックアップします。
-3. [Releases](https://github.com/ShutenOishi/bregonig-pcre2/releases) から **Win32 (x86) 版** の ZIP をダウンロードし、必要に応じて `SHA256SUMS.txt` で整合性を確認したうえ、中身の DLL を `sakura.exe` と同じフォルダへ配置します（x64 版サクラエディタをお使いの場合は `x64` 版を使用してください）。
+3. [Releases](https://github.com/ShutenOishi/bregonig-pcre2/releases) から **Win32 (x86) 版** の ZIP をダウンロードし、中身の DLL を `sakura.exe` と同じフォルダへ配置します（x64 版サクラエディタをお使いの場合は `x64` 版を使用してください）。
 
 | 配布ファイル（Win32 / サクラエディタ 2.4.3 標準版） | 配置するファイル | おすすめの用途 |
 | --- | --- | --- |
@@ -27,6 +44,15 @@
    ```text
    Bregonig-PCRE2 (PCRE2 10.49)
    ```
+
+### ダウンロードファイルの検証（SHA-256 / ビルド来歴証明）
+
+Releases には `SHA256SUMS.txt` と GitHub Artifact Attestations（SLSA ビルド来歴証明）を付与しています。
+
+```powershell
+# GitHub CLI で公式 CI からのビルド来歴を検証する例
+gh attestation verify bregonig-pcre2-win32-standalone.zip --repo ShutenOishi/bregonig-pcre2
+```
 
 ## 基本的な使い方・検索/置換の例
 
@@ -59,7 +85,7 @@
 ## PCRE2 を最新バージョンへアップデートする方法
 
 - **動的リンク版（2 ファイル）の場合:** **`bregonig.dll` を差し替える必要はありません。** サクラエディタを終了し、同じアーキテクチャの新しい `pcre2-16.dll` を上書きコピーするだけでバージョン表示も含めて最新化されます。
-- **単体版（1 ファイル・standalone）の場合:** 新しいバージョンの `bregonig-pcre2-*-standalone.zip` から `bregonig.dll` を上書きコピーしてください。
+- **単体版（1 ファイル・standalone）の場合:** 新しいバージョンの `bregonig-pcre2-*-standalone.zip` から `bregonig.dll` を上書きコピーするか、`.\scripts\install.ps1` を再実行してください。
 
 ## よくある質問・注意点
 
@@ -67,10 +93,8 @@
   サクラエディタ 2.4.3 の公式配布版は **Win32 (x86)** です。特別な 64bit 版ビルドを使っていない限り Win32 (x86) 版を使用してください。
 - **Visual C++ 再頒布可能パッケージのインストールは必要ですか？**
   不要です。配布 DLL は静的 CRT（`/MT`）でビルドされており、`VCRUNTIME140.dll` 等に依存しません。
-- **動的リンク版と単体版（standalone）で速度差はありますか？**
-  検索・置換の体感速度はほぼ同じです（実測値は [比較表・ベンチマーク](docs/comparison.md) を参照）。
 - **元の `bregonig.dll` に戻すには？**
-  配置した `bregonig.dll`（動的リンク版の場合は `pcre2-16.dll` も）を削除し、バックアップしておいた元の `bregonig.dll` を戻すだけです。
+  `.\scripts\install.ps1 -Uninstall` を実行するか、配置した DLL を削除してバックアップしておいた元の `bregonig.dll` を戻してください。
 
 ---
 
@@ -79,7 +103,7 @@
 ### 設計方針・アーキテクチャ
 
 - **動的リンク / 静的リンク両対応:** 既定（`BREGONIG_STATIC_PCRE2=OFF`）では同一フォルダの `pcre2-16.dll` へ動的リンクし、`-DBREGONIG_STATIC_PCRE2=ON` で `pcre2-16-static` を組み込んだ 1 ファイル版（standalone）をビルドします。
-- **静的 CRT（`/MT`）＆バージョンリソース（`.rc`）:** FetchContent ビルドでは既定で `BREGONIG_STATIC_CRT=ON`（`/MT`）となり VC++ ランタイム依存を排除します。また `src/bregonig.rc.in` からバージョン情報を DLL に埋め込みます。
+- **静的 CRT（`/MT`）・LTCG 最適化・バージョンリソース（`.rc`）:** FetchContent ビルドでは既定で `BREGONIG_STATIC_CRT=ON`（`/MT`）および `BREGONIG_ENABLE_LTCG=ON`（Release ビルドに `/GL /LTCG /OPT:REF /OPT:ICF`）を適用し、`src/bregonig.rc.in` からバージョン情報を埋め込みます。
 - **UTF-16 ゼロコピー直渡し＆不正 UTF-16 耐性:** `PCRE2_CODE_UNIT_WIDTH 16` に加え `PCRE2_UTF | PCRE2_MATCH_INVALID_UTF` を有効化し、サロゲートペアと孤立サロゲート混在テキストの両方を安全に処理します。
 - **`BREGEXP_W` ABI 互換:** [`k-takata/bregonig`](https://github.com/k-takata/bregonig) の `bregexp.h` およびサクラエディタ `CBregexpDll2.h` と同一レイアウトの `BREGEXP_W` をラッパー構造体 `BregPcre2Handle` の先頭（`offsetof == 0`）に配置し、内部状態を末尾に隠蔽します。
 - **コンパイルキャッシュ・JIT・CRT 安全性:** `*rxp != nullptr` かつ同一パターン（または `str == nullptr`）時は `pcre2_code_16*` を再利用します。`pcre2_jit_compile_16(..., PCRE2_JIT_COMPLETE)` は失敗時に通常マッチングへフォールバックし、PCRE2 が確保したリソースはすべて PCRE2 API で解放します。
@@ -98,12 +122,14 @@
 
 ```text
 bregonig-pcre2/
-├── CMakeLists.txt              # Win32 (x86) / x64・動的/静的リンク・/MT・.rc 対応 CMake
+├── CMakeLists.txt              # Win32 (x86) / x64・動的/静的リンク・/MT・LTCG・.rc 対応 CMake
 ├── CMakePresets.json           # Visual Studio Win32 / x64 × 動的/単体 ビルドプリセット
 ├── LICENSE                     # MIT ライセンス
 ├── README.md                   # 日本語ドキュメント（本ファイル）
 ├── README.en.md                # 英語ドキュメント
-├── .github/workflows/ci.yml    # GitHub Actions CI & Releases（SHA256SUMS.txt 含む）
+├── .github/workflows/ci.yml    # GitHub Actions CI & Releases（SHA256SUMS.txt・Attestations 含む）
+├── scripts/
+│   └── install.ps1             # PowerShell 自動導入・SHA-256 検証・原状復帰スクリプト
 ├── docs/
 │   ├── comparison.md           # 導入前後の機能比較表・ベンチマーク（日本語）
 │   ├── comparison.en.md        # 導入前後の機能比較表・ベンチマーク（英語）
@@ -118,8 +144,8 @@ bregonig-pcre2/
 │   ├── pcre2_wrapper.cpp       # PCRE2-16 ラッパー実装（API 本体・キャッシュ・JIT・安全制限）
 │   └── dllmain.cpp             # Windows DllMain
 └── tests/
-    ├── test_bregonig.cpp       # サクラエディタ不要の C++ 単体テストスイート
-    └── bench_bregonig.cpp      # 再現可能な C++ マイクロベンチマーク
+    ├── test_bregonig.cpp       # C++ 単体テストスイート（全 10 スイート：並列・JIT 含む）
+    └── bench_bregonig.cpp      # 任意 DLL 動的ロード対応のマイクロベンチマーク
 ```
 
 ### ソースからのビルド・単体テスト・ベンチマーク手順
@@ -130,7 +156,7 @@ bregonig-pcre2/
 cmake -S . -B build-win32 -G "Visual Studio 17 2022" -A Win32
 cmake --build build-win32 --config Release
 ctest --test-dir build-win32 -C Release --output-on-failure
-.\build-win32\bin\Release\bench_bregonig.exe
+.\build-win32\bin\Release\bench_bregonig.exe .\build-win32\bin\Release\bregonig.dll
 ```
 
 #### Windows (MSVC / Visual Studio 2022) — Win32 (x86) 単体版（1 ファイル・standalone）
@@ -139,7 +165,7 @@ ctest --test-dir build-win32 -C Release --output-on-failure
 cmake -S . -B build-win32-standalone -G "Visual Studio 17 2022" -A Win32 -DBREGONIG_STATIC_PCRE2=ON
 cmake --build build-win32-standalone --config Release
 ctest --test-dir build-win32-standalone -C Release --output-on-failure
-.\build-win32-standalone\bin\Release\bench_bregonig.exe
+.\build-win32-standalone\bin\Release\bench_bregonig.exe .\build-win32-standalone\bin\Release\bregonig.dll
 ```
 
 ※ x64 版をビルドする場合は `-A x64` に変更します。
@@ -158,22 +184,11 @@ ctest --test-dir build-win32 -C Release --output-on-failure
 #### Linux での単体テスト・ベンチマーク（GCC / Ninja）
 
 ```bash
-# 動的リンク版
 cmake -S . -B build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DBREGONIG_USE_SYSTEM_PCRE2=ON
 cmake --build build-linux
 ctest --test-dir build-linux --output-on-failure -V
 ./build-linux/bin/bench_bregonig
-
-# 単体（静的リンク）版
-cmake -S . -B build-linux-standalone -G Ninja -DCMAKE_BUILD_TYPE=Release -DBREGONIG_STATIC_PCRE2=ON
-cmake --build build-linux-standalone
-ctest --test-dir build-linux-standalone --output-on-failure -V
-./build-linux-standalone/bin/bench_bregonig
 ```
-
-### GitHub Actions CI & Releases 自動化
-
-`.github/workflows/ci.yml`（正本: `docs/ci-workflow.yml`）により、Windows MSVC（Win32 / x64 × 動的版 / 単体版）と Linux GCC のビルド・エクスポート検証・`/MT` 静的 CRT 検証・バージョンリソース検証・単体テスト・ベンチマークが自動実行され、リリース時は 4 種類の ZIP と `SHA256SUMS.txt` が自動的に GitHub Releases へ添付されます。
 
 ## ライセンス
 

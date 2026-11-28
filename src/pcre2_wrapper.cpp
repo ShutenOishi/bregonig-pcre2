@@ -84,6 +84,13 @@ std::unique_ptr<BregPcre2Handle> compile_pattern(
     pcre2_set_match_limit_16(handle->match_ctx, kDefaultMatchLimit);
     pcre2_set_depth_limit_16(handle->match_ctx, kDefaultMatchLimitDepth);
 
+    if (handle->jit_enabled) {
+        handle->jit_stack = pcre2_jit_stack_create_16(kJitStackStartSize, kJitStackMaxSize, nullptr);
+        if (handle->jit_stack != nullptr) {
+            pcre2_jit_stack_assign_16(handle->match_ctx, nullptr, handle->jit_stack);
+        }
+    }
+
     uint32_t capture_count = 0;
     pcre2_pattern_info_16(handle->code, PCRE2_INFO_CAPTURECOUNT, &capture_count);
     handle->pub.nparens = static_cast<int>(capture_count);

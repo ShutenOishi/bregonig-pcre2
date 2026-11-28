@@ -14,6 +14,8 @@ namespace bregonig_pcre2 {
 
 constexpr uint32_t kDefaultMatchLimit      = 200000u;
 constexpr uint32_t kDefaultMatchLimitDepth = 5000u;
+constexpr PCRE2_SIZE kJitStackStartSize    = 32u * 1024u;
+constexpr PCRE2_SIZE kJitStackMaxSize      = 512u * 1024u;
 
 struct ParsedPattern {
     bool is_subst = false;
@@ -36,7 +38,7 @@ bool parse_perl_pattern(
     std::u16string& err_msg);
 
 /*
- * Convert Perl/bregonig replacement escapes (\1-\9, $&) to PCRE2_SUBSTITUTE_EXTENDED syntax.
+ * Convert Perl/bregonig replacement escapes (\1-\9, $&, $+{name}) to PCRE2_SUBSTITUTE_EXTENDED syntax.
  */
 std::u16string translate_replacement_to_pcre2(const std::u16string& rep);
 
@@ -67,6 +69,7 @@ struct BregPcre2Handle {
     pcre2_code_16*          code       = nullptr;
     pcre2_match_data_16*    match_data = nullptr;
     pcre2_match_context_16* match_ctx  = nullptr;
+    pcre2_jit_stack_16*     jit_stack  = nullptr;
 
     std::vector<breg_wchar_t*> startp_vec;
     std::vector<breg_wchar_t*> endp_vec;
@@ -78,6 +81,10 @@ struct BregPcre2Handle {
         if (match_ctx != nullptr) {
             pcre2_match_context_free_16(match_ctx);
             match_ctx = nullptr;
+        }
+        if (jit_stack != nullptr) {
+            pcre2_jit_stack_free_16(jit_stack);
+            jit_stack = nullptr;
         }
         if (match_data != nullptr) {
             pcre2_match_data_free_16(match_data);
