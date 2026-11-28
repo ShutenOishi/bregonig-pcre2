@@ -1,12 +1,15 @@
 #include "bregonig.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cmath>
 #include <condition_variable>
 #include <cstdlib>
 #include <iomanip>
 #include <iostream>
 #include <mutex>
+#include <numeric>
 #include <string>
 #include <thread>
 #include <vector>
@@ -38,9 +41,56 @@ struct BregApi {
     FnRegfree regfree = nullptr;
 };
 
+struct TrialStats {
+    double median_ms = 0.0;
+    double min_ms    = 0.0;
+    double max_ms    = 0.0;
+    double iqr_ms    = 0.0;
+};
+
+volatile long long g_sink = 0;
+
 double elapsed_ms(std::chrono::steady_clock::time_point start) {
     auto dur = std::chrono::steady_clock::now() - start;
     return std::chrono::duration<double, std::milli>(dur).count();
+}
+
+TrialStats compute_stats(std::vector<double> samples) {
+    std::sort(samples.begin(), samples.end());
+    const size_t n = samples.size();
+    TrialStats st;
+    if (n == 0) {
+        return st;
+    }
+    st.min_ms = samples.front();
+    st.max_ms = samples.back();
+    st.median_ms = (n % 2 == 1)
+        ? samples[n / 2]
+        : 0.5 * (samples[n / 2 - 1] + samples[n / 2]);
+    // Interquartile range (Q3 - Q1) for n >= 4
+    if (n >= 4) {
+        st.iqr_ms = samples[(3 * n) / 4] - samples[n / 4];
+    } else {
+        st.iqr_ms = st.max_ms - st.min_ms;
+    }
+    return st;
+}
+
+template <typename Fn>
+TrialStats measure_trials(int warmup_runs, int trials, Fn&& fn) {
+    for (int w = 0; w < warmup_runs; ++w) {
+        g_sink += fn();
+    }
+    std::vector<double> samples;
+    samples.reserve(static_cast<size_t>(trials));
+    for (int t = 0; t < trials; ++t) {
+        auto t0 = std::chrono::steady_clock::now();
+        long long acc = fn();
+        double ms = elapsed_ms(t0);
+        g_sink += acc;
+        samples.push_back(ms);
+    }
+    return compute_stats(std::move(samples));
 }
 
 void print_bstr_ascii_safe(const breg_wchar_t* s) {
@@ -58,14 +108,26 @@ void print_bstr_ascii_safe(const breg_wchar_t* s) {
     }
 }
 
+void print_stats_line(const char* label, const TrialStats& st, const char* count_label, long long count_val) {
+    std::cout << std::fixed << std::setprecision(2)
+              << label << ": " << st.median_ms << " ms median"
+              << " (min=" << st.min_ms << ", max=" << st.max_ms << ", iqr=" << st.iqr_ms
+              << ", " << count_label << "=" << count_val << ")\n";
+}
+
 int run_benchmarks(const BregApi& api) {
+    constexpr int kLines       = 50000;  // ~3M UTF-16 code units
+    constexpr int kMatchPasses = 10;     // 500,000 lines per trial
+    constexpr int kSubstPasses = 5;      // 250,000 lines per trial
+    constexpr int kWarmupRuns  = 1;
+    constexpr int kTrials      = 5;
+
     const breg_wchar_t* ver = api.version();
     std::cout << "Engine: ";
     print_bstr_ascii_safe(ver);
-    std::cout << "\n";
+    std::cout << " [warmup=" << kWarmupRuns << ", trials=" << kTrials << "]\n";
 
-    // Build 20,000 log lines (~1.2M UTF-16 code units)
-    constexpr int kLines = 20000;
+    // Build 50,000 varied log lines
     std::vector<breg_string> lines;
     lines.reserve(kLines);
     for (int i = 0; i < kLines; ++i) {
@@ -78,83 +140,99 @@ int run_benchmarks(const BregApi& api) {
 
     breg_wchar_t msg[BREGEXP_MAX_ERROR_MESSAGE_LEN] = {};
 
-    // Benchmark 1: Grep-style line-by-line regex match with cached handle (20,000 lines x 5 passes = 100,000 calls)
+    // Benchmark 1: Grep-style line-by-line regex match (500,000 lines / trial, cached)
     {
         BREGEXP_W* rx = nullptr;
         const breg_string pat = BSTR("/\\[WARN\\].*id=([0-9]+)/k");
-        int hits = 0;
-        auto t0 = std::chrono::steady_clock::now();
-        for (int pass = 0; pass < 5; ++pass) {
-            for (const auto& line : lines) {
-                int rc = api.match(rx == nullptr ? pat.c_str() : nullptr,
-                                   line.data(), line.data() + line.size(), &rx, msg);
-                if (rc > 0) ++hits;
+        long long last_hits = 0;
+
+        auto st = measure_trials(kWarmupRuns, kTrials, [&]() -> long long {
+            long long hits = 0;
+            for (int pass = 0; pass < kMatchPasses; ++pass) {
+                for (const auto& line : lines) {
+                    int rc = api.match(rx == nullptr ? pat.c_str() : nullptr,
+                                       line.data(), line.data() + line.size(), &rx, msg);
+                    if (rc > 0) ++hits;
+                }
             }
-        }
-        double ms = elapsed_ms(t0);
+            last_hits = hits;
+            return hits;
+        });
+
         api.regfree(rx);
-        std::cout << std::fixed << std::setprecision(2)
-                  << "1. Grep match (100,000 lines, cached): " << ms << " ms (hits=" << hits << ")\n";
+        print_stats_line("1. Grep match (500,000 lines, cached)", st, "hits", last_hits);
     }
 
-    // Benchmark 2: Unicode property + emoji search (20,000 lines x 5 passes = 100,000 calls)
+    // Benchmark 2: Unicode property + emoji search (500,000 lines / trial)
     {
         BREGEXP_W* rx = nullptr;
         const breg_string pat = BSTR("/\\p{Han}+ログ\xD83D\xDE00/k");
-        int hits = 0;
-        auto t0 = std::chrono::steady_clock::now();
-        for (int pass = 0; pass < 5; ++pass) {
-            for (const auto& line : lines) {
-                int rc = api.match(rx == nullptr ? pat.c_str() : nullptr,
-                                   line.data(), line.data() + line.size(), &rx, msg);
-                if (rc > 0) ++hits;
+        long long last_hits = 0;
+
+        auto st = measure_trials(kWarmupRuns, kTrials, [&]() -> long long {
+            long long hits = 0;
+            for (int pass = 0; pass < kMatchPasses; ++pass) {
+                for (const auto& line : lines) {
+                    int rc = api.match(rx == nullptr ? pat.c_str() : nullptr,
+                                       line.data(), line.data() + line.size(), &rx, msg);
+                    if (rc > 0) ++hits;
+                }
             }
-        }
-        double ms = elapsed_ms(t0);
+            last_hits = hits;
+            return hits;
+        });
+
         api.regfree(rx);
-        std::cout << std::fixed << std::setprecision(2)
-                  << "2. Unicode \\p{Han} + Emoji (100,000 lines): " << ms << " ms (hits=" << hits << ")\n";
+        print_stats_line("2. Unicode \\p{Han} + Emoji (500,000 lines)", st, "hits", last_hits);
     }
 
-    // Benchmark 3: Global substitution with backreference & case fold (20,000 lines)
+    // Benchmark 3: Global substitution with backreference & case fold (250,000 lines / trial)
     {
         BREGEXP_W* rx = nullptr;
         const breg_string pat = BSTR("s/([a-z]+)=([a-z0-9_]+)/\\U$1\\E:$2/g");
-        long long total_subs = 0;
-        auto t0 = std::chrono::steady_clock::now();
-        for (const auto& line : lines) {
-            int rc = api.subst(rx == nullptr ? pat.c_str() : nullptr,
-                               line.data(), line.data() + line.size(), &rx, msg);
-            if (rc > 0) total_subs += rc;
-        }
-        double ms = elapsed_ms(t0);
+        long long last_subs = 0;
+
+        auto st = measure_trials(kWarmupRuns, kTrials, [&]() -> long long {
+            long long total_subs = 0;
+            for (int pass = 0; pass < kSubstPasses; ++pass) {
+                for (const auto& line : lines) {
+                    int rc = api.subst(rx == nullptr ? pat.c_str() : nullptr,
+                                       line.data(), line.data() + line.size(), &rx, msg);
+                    if (rc > 0) total_subs += rc;
+                }
+            }
+            last_subs = total_subs;
+            return total_subs;
+        });
+
         api.regfree(rx);
-        std::cout << std::fixed << std::setprecision(2)
-                  << "3. Global subst + \\U backrefs (20,000 lines): " << ms << " ms (subs=" << total_subs << ")\n";
+        print_stats_line("3. Global subst + \\U backrefs (250,000 lines)", st, "subs", last_subs);
     }
 
-    // Benchmark 4: ReDoS guard latency with 3,000 ms safety timeout (for engines without match limits)
+    // Benchmark 4: ReDoS guard latency with 3,000 ms safety timeout.
+    // First probe checks whether the engine finishes within timeout; if so, runs 5 trials for stable median.
     {
         constexpr int kTimeoutMs = 3000;
         std::mutex mtx;
         std::condition_variable cv;
         bool finished = false;
-        int out_rc = 0;
-        double out_ms = 0.0;
+        int probe_rc = 0;
+        double probe_ms = 0.0;
+
+        const breg_string evil_pat = BSTR("/(a+)+$/");
+        const breg_string evil_input = BSTR("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaab");
 
         std::thread worker([&]() {
             BREGEXP_W* rx = nullptr;
             breg_wchar_t local_msg[BREGEXP_MAX_ERROR_MESSAGE_LEN] = {};
-            const breg_string evil_pat = BSTR("/(a+)+$/");
-            const breg_string evil_input = BSTR("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaab");
             auto t0 = std::chrono::steady_clock::now();
             int rc = api.match(evil_pat.c_str(), evil_input.data(), evil_input.data() + evil_input.size(), &rx, local_msg);
             double ms = elapsed_ms(t0);
             api.regfree(rx);
             {
                 std::lock_guard<std::mutex> lk(mtx);
-                out_rc = rc;
-                out_ms = ms;
+                probe_rc = rc;
+                probe_ms = ms;
                 finished = true;
             }
             cv.notify_one();
@@ -176,9 +254,21 @@ int run_benchmarks(const BregApi& api) {
             std::_Exit(0);
         } else {
             worker.join();
-            std::cout << std::fixed << std::setprecision(2)
-                      << "4. ReDoS guard /(a+)+$/ (30x'a'+'b'): " << out_ms
-                      << " ms (rc=" << out_rc << ")\n";
+            // Probe finished quickly (e.g. PCRE2 match_limit); collect 5 trials for stable median
+            BREGEXP_W* rx = nullptr;
+            breg_wchar_t local_msg[BREGEXP_MAX_ERROR_MESSAGE_LEN] = {};
+            int last_rc = probe_rc;
+            std::vector<double> samples;
+            samples.reserve(kTrials);
+            for (int t = 0; t < kTrials; ++t) {
+                auto t0 = std::chrono::steady_clock::now();
+                last_rc = api.match(rx == nullptr ? evil_pat.c_str() : nullptr,
+                                    evil_input.data(), evil_input.data() + evil_input.size(), &rx, local_msg);
+                samples.push_back(elapsed_ms(t0));
+            }
+            api.regfree(rx);
+            auto st = compute_stats(std::move(samples));
+            print_stats_line("4. ReDoS guard /(a+)+$/ (30x'a'+'b')", st, "rc", last_rc);
         }
     }
 
