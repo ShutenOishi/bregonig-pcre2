@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Optional existing or new tag (e.g. v1.3.0) to publish/attach DLL zips, SHA256SUMS.txt & attestations to GitHub Releases"
+        description: "Optional existing or new tag (e.g. v1.4.0) to publish/attach DLL zips, SHA256SUMS.txt & attestations to GitHub Releases"
         required: false
         default: ""
 
@@ -28,15 +28,33 @@ jobs:
           - arch: Win32
             static_pcre2: "OFF"
             pkg_suffix: win32
+            is_cross: "false"
+            expected_machine: "x86"
           - arch: Win32
             static_pcre2: "ON"
             pkg_suffix: win32-standalone
+            is_cross: "false"
+            expected_machine: "x86"
           - arch: x64
             static_pcre2: "OFF"
             pkg_suffix: x64
+            is_cross: "false"
+            expected_machine: "x64"
           - arch: x64
             static_pcre2: "ON"
             pkg_suffix: x64-standalone
+            is_cross: "false"
+            expected_machine: "x64"
+          - arch: ARM64
+            static_pcre2: "OFF"
+            pkg_suffix: arm64
+            is_cross: "true"
+            expected_machine: "ARM64"
+          - arch: ARM64
+            static_pcre2: "ON"
+            pkg_suffix: arm64-standalone
+            is_cross: "true"
+            expected_machine: "ARM64"
     steps:
       - uses: actions/checkout@v4
 
@@ -53,7 +71,7 @@ jobs:
       - name: Build Release (${{ matrix.pkg_suffix }})
         run: cmake --build build-${{ matrix.pkg_suffix }} --config Release
 
-      - name: Verify DLL exports, link mode, static CRT & version info (${{ matrix.pkg_suffix }})
+      - name: Verify DLL exports, PE machine, link mode, static CRT & version info (${{ matrix.pkg_suffix }})
         shell: pwsh
         run: |
           $ErrorActionPreference = "Stop"
@@ -66,15 +84,22 @@ jobs:
           $dll = "build-${{ matrix.pkg_suffix }}/bin/Release/bregonig.dll"
           if (-not (Test-Path $dll)) { throw "bregonig.dll not found at $dll" }
 
+          # Verify PE machine architecture
+          $headers = & $dumpbin /HEADERS $dll | Select-String -Pattern "machine \(" | Out-String
+          Write-Host $headers
+          if ($headers -notmatch "\(${{ matrix.expected_machine }}\)") {
+            throw "Unexpected PE machine header (expected ${{ matrix.expected_machine }}): $headers"
+          }
+
           # Verify version resource (.rc)
           $vi = (Get-Item $dll).VersionInfo
           Write-Host "VersionInfo: ProductName=$($vi.ProductName) FileVersion=$($vi.FileVersion) Desc=$($vi.FileDescription)"
           if (-not $vi.FileVersion) { throw "Missing embedded version resource in bregonig.dll" }
 
-          # Verify undecorated exports
+          # Verify undecorated exports (10 functions incl. BoMatchW & BoSubstW)
           $exports = & $dumpbin /EXPORTS $dll | Out-String
           Write-Host $exports
-          foreach ($fn in @("BRegexpVersionW","BMatchW","BMatchExW","BSubstW","BSubstExW","BRegfreeW","BTransW","BSplitW")) {
+          foreach ($fn in @("BRegexpVersionW","BMatchW","BMatchExW","BSubstW","BSubstExW","BRegfreeW","BoMatchW","BoSubstW","BTransW","BSplitW")) {
             if ($exports -notmatch [regex]::Escape($fn)) { throw "Missing undecorated export: $fn" }
           }
 
@@ -86,13 +111,14 @@ jobs:
           }
           if ("${{ matrix.static_pcre2 }}" -eq "ON") {
             if ($deps -match "pcre2-16\.dll") { throw "Standalone bregonig.dll unexpectedly depends on pcre2-16.dll" }
-            Write-Host "Verified: 8 exports, standalone (no pcre2-16.dll), static CRT, LTCG, version resource."
+            Write-Host "Verified: 10 exports, ${{ matrix.expected_machine }}, standalone, static CRT, LTCG, version resource."
           } else {
             if ($deps -notmatch "pcre2-16\.dll") { throw "bregonig.dll does not dynamically depend on pcre2-16.dll" }
-            Write-Host "Verified: 8 exports, dynamic pcre2-16.dll link, static CRT, LTCG, version resource."
+            Write-Host "Verified: 10 exports, ${{ matrix.expected_machine }}, dynamic pcre2-16.dll link, static CRT, LTCG, version resource."
           }
 
       - name: Run unit tests & benchmark (${{ matrix.pkg_suffix }})
+        if: matrix.is_cross == 'false'
         run: |
           ctest --test-dir build-${{ matrix.pkg_suffix }} -C Release --output-on-failure
           ./build-${{ matrix.pkg_suffix }}/bin/Release/bench_bregonig.exe ./build-${{ matrix.pkg_suffix }}/bin/Release/bregonig.dll
