@@ -92,7 +92,7 @@ jobs:
       - name: Run unit tests & benchmark (${{ matrix.pkg_suffix }})
         run: |
           ctest --test-dir build-${{ matrix.pkg_suffix }} -C Release --output-on-failure
-          ./build-${{ matrix.pkg_suffix }}/bin/Release/bench_bregonig.exe
+          ./build-${{ matrix.pkg_suffix }}/bin/Release/bench_bregonig.exe ./build-${{ matrix.pkg_suffix }}/bin/Release/bregonig.dll
 
       - name: Package DLLs (${{ matrix.pkg_suffix }})
         shell: pwsh
@@ -111,6 +111,40 @@ jobs:
         with:
           name: bregonig-pcre2-${{ matrix.pkg_suffix }}
           path: dist/bregonig-pcre2-${{ matrix.pkg_suffix }}.zip
+
+      - name: Upload Win32 benchmark runner
+        if: matrix.pkg_suffix == 'win32'
+        uses: actions/upload-artifact@v4
+        with:
+          name: bench-runner-win32
+          path: build-win32/bin/Release/bench_bregonig.exe
+
+  benchmark-comparison:
+    needs: [ windows-msvc ]
+    runs-on: windows-2022
+    steps:
+      - name: Download built Win32 packages & benchmark runner
+        uses: actions/download-artifact@v4
+        with:
+          path: bench-inputs
+
+      - name: Download Sakura Editor 2.4.3 official bregonig.dll & run A/B/C benchmark
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          Expand-Archive -Path "bench-inputs/bregonig-pcre2-win32/bregonig-pcre2-win32.zip" -DestinationPath "bench-dyn" -Force
+          Expand-Archive -Path "bench-inputs/bregonig-pcre2-win32-standalone/bregonig-pcre2-win32-standalone.zip" -DestinationPath "bench-sta" -Force
+
+          Invoke-WebRequest -Uri "https://github.com/sakura-editor/sakura/releases/download/v2.4.3/sakura-tag-v2.4.3-build2916-fe1a4a281-Win32-Release-Exe.zip" -OutFile "sakura243.zip"
+          Expand-Archive -Path "sakura243.zip" -DestinationPath "bench-orig" -Force
+
+          $bench = "bench-inputs/bench-runner-win32/bench_bregonig.exe"
+          Write-Host "=== [1/3] Original Sakura Editor 2.4.3 bregonig.dll (Onigmo) ==="
+          & $bench "bench-orig/bregonig.dll"
+          Write-Host "=== [2/3] bregonig-pcre2 Win32 Dynamic (bregonig.dll + pcre2-16.dll) ==="
+          & $bench "bench-dyn/bregonig.dll"
+          Write-Host "=== [3/3] bregonig-pcre2 Win32 Standalone (1-file bregonig.dll) ==="
+          & $bench "bench-sta/bregonig.dll"
 
   linux-gcc:
     runs-on: ubuntu-latest
