@@ -78,9 +78,19 @@ gh attestation verify bregonig-pcre2-win32-standalone.zip --repo ShutenOishi/bre
 | `k` / `u` | Unicode 文字プロパティ有効（`PCRE2_UTF \| PCRE2_UCP`） |
 | `g` | 行内のすべてを置換（`PCRE2_SUBSTITUTE_GLOBAL`） |
 
-### 重い正規表現（ReDoS）を入力した場合の挙動
+### 重い正規表現（ReDoS）を入力した場合の挙動と環境変数チューニング
 
 `(a+)+$` のようにバックトラックが爆発する正規表現を実行しても、サクラエディタがフリーズする前に安全制限（`MATCH_LIMIT = 200000` / `MATCH_LIMIT_DEPTH = 5000`）が働き、1 ミリ秒未満でエラーメッセージを返して安全に中断します。
+
+巨大な 1 行 JSON 等で上限を引き上げたい場合や、トラブルシュートで JIT を無効化したい場合は、起動前に以下の環境変数を設定できます（プロセス起動時に 1 回のみ読み込むため実行時の性能影響はありません）：
+
+| 環境変数 | 既定値 | 説明 |
+| --- | --- | --- |
+| `BREGONIG_PCRE2_MATCH_LIMIT` | `200000` | バックトラック試行回数の上限（正の整数） |
+| `BREGONIG_PCRE2_DEPTH_LIMIT` | `5000` | ネスト・再帰深度の上限（正の整数） |
+| `BREGONIG_PCRE2_DISABLE_JIT` | `0`（無効） | `1` / `true` を指定すると JIT コンパイルを無効化し通常実行を使用 |
+
+実機での動作確認には **[サクラエディタ 2.4.3 実機 E2E テストチェックリスト](docs/manual-test.md)** を参照してください。
 
 ## PCRE2 を最新バージョンへアップデートする方法
 

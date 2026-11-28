@@ -1,13 +1,63 @@
 #include "bregonig_internal.hpp"
 
 #include <algorithm>
+#include <cctype>
+#include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <mutex>
+
+#if defined(_WIN32)
+  #define WIN32_LEAN_AND_MEAN
+  #include <windows.h>
+#endif
 
 namespace bregonig_pcre2 {
 
 namespace {
+
+bool read_env_ascii(const char* name, std::string& out) {
+    out.clear();
+#if defined(_WIN32)
+    char buf[128] = {};
+    DWORD len = GetEnvironmentVariableA(name, buf, static_cast<DWORD>(sizeof(buf)));
+    if (len == 0 || len >= sizeof(buf)) {
+        return false;
+    }
+    out.assign(buf, len);
+    return true;
+#else
+    const char* val = std::getenv(name);
+    if (val == nullptr || val[0] == '\0') {
+        return false;
+    }
+    out.assign(val);
+    return true;
+#endif
+}
+
+uint32_t parse_positive_u32(const std::string& s, uint32_t fallback) {
+    if (s.empty()) {
+        return fallback;
+    }
+    char* end = nullptr;
+    unsigned long long v = std::strtoull(s.c_str(), &end, 10);
+    if (end == s.c_str() || *end != '\0' || v == 0 ||
+        v > static_cast<unsigned long long>(std::numeric_limits<uint32_t>::max())) {
+        return fallback;
+    }
+    return static_cast<uint32_t>(v);
+}
+
+bool parse_bool_flag(const std::string& s) {
+    std::string lower;
+    lower.reserve(s.size());
+    for (unsigned char c : s) {
+        lower.push_back(static_cast<char>(std::tolower(c)));
+    }
+    return lower == "1" || lower == "true" || lower == "yes" || lower == "on";
+}
 
 const char16_t* as_u16(const breg_wchar_t* p) {
     return reinterpret_cast<const char16_t*>(p);
@@ -39,6 +89,8 @@ std::unique_ptr<BregPcre2Handle> compile_pattern(
         return nullptr;
     }
 
+    const RuntimeConfig& cfg = get_runtime_config();
+
     auto handle = std::make_unique<BregPcre2Handle>();
     handle->original_spec = spec;
     handle->pattern = std::move(parsed.pattern);
@@ -64,8 +116,9 @@ std::unique_ptr<BregPcre2Handle> compile_pattern(
         return nullptr;
     }
 
-    // Attempt JIT compilation; silently fall back to interpreter on failure
-    if (pcre2_jit_compile_16(handle->code, PCRE2_JIT_COMPLETE) == 0) {
+    // Attempt JIT compilation unless disabled via BREGONIG_PCRE2_DISABLE_JIT;
+    // silently fall back to interpreter on failure.
+    if (!cfg.disable_jit && pcre2_jit_compile_16(handle->code, PCRE2_JIT_COMPLETE) == 0) {
         handle->jit_enabled = true;
     }
 
@@ -81,8 +134,8 @@ std::unique_ptr<BregPcre2Handle> compile_pattern(
         return nullptr;
     }
 
-    pcre2_set_match_limit_16(handle->match_ctx, kDefaultMatchLimit);
-    pcre2_set_depth_limit_16(handle->match_ctx, kDefaultMatchLimitDepth);
+    pcre2_set_match_limit_16(handle->match_ctx, cfg.match_limit);
+    pcre2_set_depth_limit_16(handle->match_ctx, cfg.depth_limit);
 
     if (handle->jit_enabled) {
         handle->jit_stack = pcre2_jit_stack_create_16(kJitStackStartSize, kJitStackMaxSize, nullptr);
@@ -173,6 +226,26 @@ bool validate_target_range(
 }
 
 }  // namespace
+
+const RuntimeConfig& get_runtime_config() {
+    static std::once_flag cfg_flag;
+    static RuntimeConfig cfg;
+
+    std::call_once(cfg_flag, []() {
+        std::string val;
+        if (read_env_ascii("BREGONIG_PCRE2_MATCH_LIMIT", val)) {
+            cfg.match_limit = parse_positive_u32(val, kDefaultMatchLimit);
+        }
+        if (read_env_ascii("BREGONIG_PCRE2_DEPTH_LIMIT", val)) {
+            cfg.depth_limit = parse_positive_u32(val, kDefaultMatchLimitDepth);
+        }
+        if (read_env_ascii("BREGONIG_PCRE2_DISABLE_JIT", val)) {
+            cfg.disable_jit = parse_bool_flag(val);
+        }
+    });
+
+    return cfg;
+}
 
 void write_error_msg(breg_wchar_t* msg, const std::u16string& text) {
     if (msg == nullptr) {

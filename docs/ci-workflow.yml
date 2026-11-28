@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Optional existing or new tag (e.g. v1.2.0) to publish/attach DLL zips, SHA256SUMS.txt & attestations to GitHub Releases"
+        description: "Optional existing or new tag (e.g. v1.3.0) to publish/attach DLL zips, SHA256SUMS.txt & attestations to GitHub Releases"
         required: false
         default: ""
 
@@ -172,6 +172,13 @@ jobs:
         run: |
           ctest --test-dir build-linux-standalone --output-on-failure
           ./build-linux-standalone/bin/bench_bregonig
+
+      - name: Configure, Build & Test (ASan + UBSan)
+        run: |
+          cmake -S . -B build-linux-asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBREGONIG_USE_SYSTEM_PCRE2=ON -DBREGONIG_ENABLE_SANITIZERS=ON -DBREGONIG_BUILD_TESTS=ON -DBREGONIG_BUILD_BENCHMARKS=OFF
+          cmake --build build-linux-asan
+          ASAN_OPTIONS=detect_leaks=1:abort_on_error=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ctest --test-dir build-linux-asan --output-on-failure
+          BREGONIG_PCRE2_DISABLE_JIT=1 ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=halt_on_error=1 ./build-linux-asan/bin/test_bregonig
 
   release:
     needs: [ windows-msvc, linux-gcc ]

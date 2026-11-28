@@ -6,7 +6,7 @@ if(POLICY CMP0091)
 endif()
 
 project(bregonig_pcre2
-    VERSION 1.2.0
+    VERSION 1.3.0
     DESCRIPTION "bregonig.dll compatible PCRE2 wrapper DLL for Sakura Editor 2.4.3 (Unicode)"
     LANGUAGES C CXX
 )
@@ -26,6 +26,7 @@ option(BREGONIG_USE_SYSTEM_PCRE2 "Use pre-installed / vcpkg PCRE2 instead of Fet
 option(BREGONIG_BUILD_TESTS "Build C++ unit tests" ON)
 option(BREGONIG_BUILD_BENCHMARKS "Build C++ micro-benchmark executable" ON)
 option(BREGONIG_ENABLE_LTCG "Enable MSVC Link-Time Code Generation (/GL /LTCG /OPT:REF /OPT:ICF) in Release builds" ON)
+option(BREGONIG_ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer (GCC/Clang)" OFF)
 set(BREGONIG_PCRE2_TAG "pcre2-10.49" CACHE STRING "PCRE2 Git tag to fetch when BREGONIG_USE_SYSTEM_PCRE2=OFF")
 
 # Default to static MSVC CRT (/MT) when building with FetchContent so the DLL works
@@ -113,6 +114,10 @@ else()
         else()
             message(FATAL_ERROR "Could not locate pcre2-16 static target from FetchContent")
         endif()
+        # Enable cross-module LTCG on PCRE2 static library itself in MSVC Release builds
+        if(MSVC AND BREGONIG_ENABLE_LTCG AND TARGET ${BREGONIG_PCRE2_TARGET})
+            target_compile_options(${BREGONIG_PCRE2_TARGET} PRIVATE $<$<CONFIG:Release>:/GL>)
+        endif()
     else()
         if(TARGET pcre2-16-shared)
             set(BREGONIG_PCRE2_TARGET pcre2-16-shared)
@@ -191,6 +196,10 @@ if(MSVC)
     endif()
 else()
     target_compile_options(bregonig PRIVATE -Wall -Wextra -Wpedantic)
+    if(BREGONIG_ENABLE_SANITIZERS)
+        target_compile_options(bregonig PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+        target_link_options(bregonig PRIVATE -fsanitize=address,undefined)
+    endif()
 endif()
 
 # ---------------------------------------------------------------------------
@@ -207,6 +216,10 @@ if(BREGONIG_BUILD_TESTS)
         target_compile_options(test_bregonig PRIVATE /W4 /utf-8)
     else()
         target_compile_options(test_bregonig PRIVATE -Wall -Wextra -Wpedantic)
+        if(BREGONIG_ENABLE_SANITIZERS)
+            target_compile_options(test_bregonig PRIVATE -fsanitize=address,undefined -fno-omit-frame-pointer)
+            target_link_options(test_bregonig PRIVATE -fsanitize=address,undefined)
+        endif()
     endif()
 
     if(WIN32 AND NOT BREGONIG_STATIC_PCRE2 AND TARGET ${BREGONIG_PCRE2_TARGET})

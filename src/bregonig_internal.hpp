@@ -17,6 +17,20 @@ constexpr uint32_t kDefaultMatchLimitDepth = 5000u;
 constexpr PCRE2_SIZE kJitStackStartSize    = 32u * 1024u;
 constexpr PCRE2_SIZE kJitStackMaxSize      = 512u * 1024u;
 
+struct RuntimeConfig {
+    uint32_t match_limit = kDefaultMatchLimit;
+    uint32_t depth_limit = kDefaultMatchLimitDepth;
+    bool     disable_jit = false;
+};
+
+/*
+ * Loads optional environment-variable overrides once per process:
+ *   BREGONIG_PCRE2_MATCH_LIMIT  (positive integer, default 200000)
+ *   BREGONIG_PCRE2_DEPTH_LIMIT  (positive integer, default 5000)
+ *   BREGONIG_PCRE2_DISABLE_JIT  ("1" / "true" / "yes" / "on" to disable JIT)
+ */
+const RuntimeConfig& get_runtime_config();
+
 struct ParsedPattern {
     bool is_subst = false;
     bool global   = false;

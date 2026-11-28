@@ -77,9 +77,19 @@ Once installed, enable "Regular Expression" in Sakura Editor's Search (`Ctrl+F`)
 | `k` / `u` | Unicode character properties (`PCRE2_UTF \| PCRE2_UCP`) |
 | `g` | Global substitution (`PCRE2_SUBSTITUTE_GLOBAL`) |
 
-### ReDoS Protection Behavior
+### ReDoS Protection & Environment Variable Overrides
 
 If a catastrophic backtracking pattern such as `(a+)+$` is evaluated, the wrapper stops safely once `MATCH_LIMIT` (200,000) or `MATCH_LIMIT_DEPTH` (5,000) is reached (typically under 1 ms) and returns an error message instead of hanging Sakura Editor.
+
+Advanced users can override these limits or disable JIT via environment variables (read once at process startup with zero runtime overhead):
+
+| Environment Variable | Default | Description |
+| --- | --- | --- |
+| `BREGONIG_PCRE2_MATCH_LIMIT` | `200000` | Maximum match steps (positive integer) |
+| `BREGONIG_PCRE2_DEPTH_LIMIT` | `5000` | Maximum nesting/recursion depth (positive integer) |
+| `BREGONIG_PCRE2_DISABLE_JIT` | `0` (JIT on) | Set to `1` / `true` to disable JIT and force interpreter fallback |
+
+For manual UI verification, see the **[Sakura Editor 2.4.3 Manual E2E Checklist](docs/manual-test.en.md)**.
 
 ## Upgrading PCRE2 in the Future
 
