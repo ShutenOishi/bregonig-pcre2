@@ -9,10 +9,10 @@
 #include <mutex>
 
 #if defined(_WIN32)
-  #define WIN32_LEAN_AND_MEAN
   #ifndef NOMINMAX
     #define NOMINMAX
   #endif
+  #define WIN32_LEAN_AND_MEAN
   #include <windows.h>
 #endif
 
@@ -83,24 +83,19 @@ std::u16string pcre2_error_to_u16(int errcode) {
     return std::u16string(reinterpret_cast<const char16_t*>(buf));
 }
 
-std::unique_ptr<BregPcre2Handle> compile_pattern(
-    const char16_t* spec,
-    bool is_subst,
+std::unique_ptr<BregPcre2Handle> compile_parsed_pattern(
+    std::u16string cache_key,
+    ParsedPattern parsed,
     std::u16string& err_msg) {
-    ParsedPattern parsed;
-    if (!parse_perl_pattern(spec, is_subst, parsed, err_msg)) {
-        return nullptr;
-    }
-
     const RuntimeConfig& cfg = get_runtime_config();
 
     auto handle = std::make_unique<BregPcre2Handle>();
-    handle->original_spec = spec;
+    handle->original_spec = std::move(cache_key);
     handle->pattern = std::move(parsed.pattern);
     handle->raw_options = std::move(parsed.raw_options);
     handle->is_subst = parsed.is_subst;
     handle->global = parsed.global;
-    if (is_subst) {
+    if (handle->is_subst) {
         handle->pcre2_replacement = translate_replacement_to_pcre2(parsed.replacement);
     }
 
@@ -191,18 +186,96 @@ BregPcre2Handle* get_or_compile_handle(
     if (existing != nullptr &&
         existing->is_subst == is_subst &&
         existing->original_spec == spec_u16) {
-        // Cache hit: reuse existing compiled pcre2_code_16*
         return existing;
     }
 
+    ParsedPattern parsed;
     std::u16string err_msg;
-    auto compiled = compile_pattern(spec_u16, is_subst, err_msg);
+    if (!parse_perl_pattern(spec_u16, is_subst, parsed, err_msg)) {
+        write_error_msg(msg, err_msg);
+        return nullptr;
+    }
+
+    auto compiled = compile_parsed_pattern(std::u16string(spec_u16), std::move(parsed), err_msg);
     if (!compiled) {
         write_error_msg(msg, err_msg);
         return nullptr;
     }
 
-    // Replace existing cached handle cleanly
+    if (existing != nullptr) {
+        delete existing;
+    }
+
+    BregPcre2Handle* raw = compiled.release();
+    *rxp = &raw->pub;
+    return raw;
+}
+
+BregPcre2Handle* get_or_compile_native_handle(
+    const breg_wchar_t* patternp,
+    const breg_wchar_t* substp,
+    const breg_wchar_t* optionp,
+    bool is_subst,
+    BREGEXP_W** rxp,
+    breg_wchar_t* msg) {
+    if (rxp == nullptr) {
+        write_error_msg_ascii(msg, "Invalid rxp parameter (NULL)");
+        return nullptr;
+    }
+
+    BregPcre2Handle* existing = reinterpret_cast<BregPcre2Handle*>(*rxp);
+
+    if (patternp == nullptr) {
+        if (existing == nullptr) {
+            write_error_msg_ascii(msg, "Pattern is NULL and no cached regex exists");
+            return nullptr;
+        }
+        return existing;
+    }
+
+    // Build a collision-free cache key with NUL separators prefixed by mode tag
+    std::u16string cache_key;
+    cache_key.push_back(is_subst ? u'S' : u'M');
+    cache_key.push_back(u'\0');
+    cache_key.append(as_u16(patternp));
+    cache_key.push_back(u'\0');
+    if (is_subst && substp != nullptr) {
+        cache_key.append(as_u16(substp));
+    }
+    cache_key.push_back(u'\0');
+    if (optionp != nullptr) {
+        cache_key.append(as_u16(optionp));
+    }
+
+    if (existing != nullptr &&
+        existing->is_subst == is_subst &&
+        existing->original_spec == cache_key) {
+        return existing;
+    }
+
+    ParsedPattern parsed;
+    parsed.is_subst = is_subst;
+    parsed.pattern = as_u16(patternp);
+    if (is_subst && substp != nullptr) {
+        parsed.replacement = as_u16(substp);
+    }
+    if (optionp != nullptr) {
+        parsed.raw_options = as_u16(optionp);
+    }
+
+    std::u16string err_msg;
+    if (!parse_option_flags(optionp ? as_u16(optionp) : nullptr, is_subst,
+                            parsed.pcre2_options, parsed.global, err_msg)) {
+        write_error_msg(msg, err_msg);
+        return nullptr;
+    }
+
+    auto compiled = compile_parsed_pattern(std::move(cache_key), std::move(parsed), err_msg);
+    if (!compiled) {
+        write_error_msg(msg, err_msg);
+        return nullptr;
+    }
+
     if (existing != nullptr) {
         delete existing;
     }
@@ -226,6 +299,133 @@ bool validate_target_range(
         return false;
     }
     return true;
+}
+
+int execute_match(
+    BregPcre2Handle* handle,
+    const breg_wchar_t* targetbegp,
+    const breg_wchar_t* target,
+    const breg_wchar_t* targetendp,
+    uint32_t extra_match_options,
+    breg_wchar_t* msg) {
+    const PCRE2_SPTR16 subject = reinterpret_cast<PCRE2_SPTR16>(targetbegp);
+    const PCRE2_SIZE subject_len = static_cast<PCRE2_SIZE>(targetendp - targetbegp);
+    const PCRE2_SIZE start_offset = static_cast<PCRE2_SIZE>(target - targetbegp);
+
+    int rc = pcre2_match_16(
+        handle->code,
+        subject,
+        subject_len,
+        start_offset,
+        extra_match_options,
+        handle->match_data,
+        handle->match_ctx);
+
+    if (rc == PCRE2_ERROR_NOMATCH) {
+        std::fill(handle->startp_vec.begin(), handle->startp_vec.end(), nullptr);
+        std::fill(handle->endp_vec.begin(), handle->endp_vec.end(), nullptr);
+        return 0;
+    }
+
+    if (rc < 0) {
+        write_error_msg(msg, u"Match error: " + pcre2_error_to_u16(rc));
+        return -1;
+    }
+
+    const PCRE2_SIZE* ovector = pcre2_get_ovector_pointer_16(handle->match_data);
+    const uint32_t ovec_count = pcre2_get_ovector_count_16(handle->match_data);
+    const size_t total_slots = handle->startp_vec.size();
+
+    std::fill(handle->startp_vec.begin(), handle->startp_vec.end(), nullptr);
+    std::fill(handle->endp_vec.begin(), handle->endp_vec.end(), nullptr);
+
+    const size_t fill_count = std::min(total_slots, static_cast<size_t>(ovec_count));
+    for (size_t i = 0; i < fill_count; ++i) {
+        const PCRE2_SIZE beg = ovector[2 * i];
+        const PCRE2_SIZE end = ovector[2 * i + 1];
+        if (beg != PCRE2_UNSET && end != PCRE2_UNSET) {
+            handle->startp_vec[i] = const_cast<breg_wchar_t*>(targetbegp + beg);
+            handle->endp_vec[i] = const_cast<breg_wchar_t*>(targetbegp + end);
+        }
+    }
+
+    handle->pub.startp = handle->startp_vec.data();
+    handle->pub.endp = handle->endp_vec.data();
+    return 1;
+}
+
+int execute_subst(
+    BregPcre2Handle* handle,
+    const breg_wchar_t* targetbegp,
+    const breg_wchar_t* target,
+    const breg_wchar_t* targetendp,
+    breg_wchar_t* msg) {
+    const PCRE2_SPTR16 subject = reinterpret_cast<PCRE2_SPTR16>(targetbegp);
+    const PCRE2_SIZE subject_len = static_cast<PCRE2_SIZE>(targetendp - targetbegp);
+    const PCRE2_SIZE start_offset = static_cast<PCRE2_SIZE>(target - targetbegp);
+
+    uint32_t sub_opts = PCRE2_SUBSTITUTE_EXTENDED |
+                        PCRE2_SUBSTITUTE_UNKNOWN_UNSET |
+                        PCRE2_SUBSTITUTE_UNSET_EMPTY |
+                        PCRE2_SUBSTITUTE_OVERFLOW_LENGTH;
+    if (handle->global) {
+        sub_opts |= PCRE2_SUBSTITUTE_GLOBAL;
+    }
+
+    PCRE2_SIZE buf_cap = std::max<PCRE2_SIZE>(subject_len * 2 + 64, 256);
+    handle->subst_buffer.resize(buf_cap);
+    PCRE2_SIZE out_len = buf_cap;
+
+    int rc = pcre2_substitute_16(
+        handle->code,
+        subject,
+        subject_len,
+        start_offset,
+        sub_opts,
+        handle->match_data,
+        handle->match_ctx,
+        reinterpret_cast<PCRE2_SPTR16>(handle->pcre2_replacement.data()),
+        static_cast<PCRE2_SIZE>(handle->pcre2_replacement.size()),
+        reinterpret_cast<PCRE2_UCHAR16*>(handle->subst_buffer.data()),
+        &out_len);
+
+    if (rc == PCRE2_ERROR_NOMEMORY) {
+        handle->subst_buffer.resize(out_len + 1);
+        PCRE2_SIZE retry_len = handle->subst_buffer.size();
+        rc = pcre2_substitute_16(
+            handle->code,
+            subject,
+            subject_len,
+            start_offset,
+            sub_opts,
+            handle->match_data,
+            handle->match_ctx,
+            reinterpret_cast<PCRE2_SPTR16>(handle->pcre2_replacement.data()),
+            static_cast<PCRE2_SIZE>(handle->pcre2_replacement.size()),
+            reinterpret_cast<PCRE2_UCHAR16*>(handle->subst_buffer.data()),
+            &retry_len);
+        out_len = retry_len;
+    }
+
+    if (rc < 0) {
+        handle->pub.outp = nullptr;
+        handle->pub.outendp = nullptr;
+        write_error_msg(msg, u"Subst error: " + pcre2_error_to_u16(rc));
+        return -1;
+    }
+
+    if (rc == 0) {
+        handle->pub.outp = nullptr;
+        handle->pub.outendp = nullptr;
+        return 0;
+    }
+
+    handle->subst_buffer.resize(out_len);
+    const char16_t* result_start = handle->subst_buffer.data() + start_offset;
+    const char16_t* result_end = handle->subst_buffer.data() + out_len;
+    handle->pub.outp = as_breg_const(result_start);
+    handle->pub.outendp = as_breg_const(result_end);
+    return rc;
 }
 
 }  // namespace
@@ -295,7 +495,6 @@ BREGEXP_API const breg_wchar_t* BREGEXP_CALL BRegexpVersionW(void) {
         std::u16string pcre_ver;
         if (rc > 0) {
             const char16_t* raw = reinterpret_cast<const char16_t*>(ver_buf);
-            // Extract version number token before date (e.g. "10.49" from "10.49 2026-09-28")
             size_t i = 0;
             while (raw[i] != u'\0' && raw[i] != u' ') {
                 pcre_ver.push_back(raw[i]);
@@ -332,50 +531,7 @@ BREGEXP_API int BREGEXP_CALL BMatchExW(
         return -1;
     }
 
-    const PCRE2_SPTR16 subject = reinterpret_cast<PCRE2_SPTR16>(targetbegp);
-    const PCRE2_SIZE subject_len = static_cast<PCRE2_SIZE>(targetendp - targetbegp);
-    const PCRE2_SIZE start_offset = static_cast<PCRE2_SIZE>(target - targetbegp);
-
-    int rc = pcre2_match_16(
-        handle->code,
-        subject,
-        subject_len,
-        start_offset,
-        0,
-        handle->match_data,
-        handle->match_ctx);
-
-    if (rc == PCRE2_ERROR_NOMATCH) {
-        std::fill(handle->startp_vec.begin(), handle->startp_vec.end(), nullptr);
-        std::fill(handle->endp_vec.begin(), handle->endp_vec.end(), nullptr);
-        return 0;
-    }
-
-    if (rc < 0) {
-        write_error_msg(msg, u"Match error: " + pcre2_error_to_u16(rc));
-        return -1;
-    }
-
-    const PCRE2_SIZE* ovector = pcre2_get_ovector_pointer_16(handle->match_data);
-    const uint32_t ovec_count = pcre2_get_ovector_count_16(handle->match_data);
-    const size_t total_slots = handle->startp_vec.size();
-
-    std::fill(handle->startp_vec.begin(), handle->startp_vec.end(), nullptr);
-    std::fill(handle->endp_vec.begin(), handle->endp_vec.end(), nullptr);
-
-    const size_t fill_count = std::min(total_slots, static_cast<size_t>(ovec_count));
-    for (size_t i = 0; i < fill_count; ++i) {
-        const PCRE2_SIZE beg = ovector[2 * i];
-        const PCRE2_SIZE end = ovector[2 * i + 1];
-        if (beg != PCRE2_UNSET && end != PCRE2_UNSET) {
-            handle->startp_vec[i] = const_cast<breg_wchar_t*>(targetbegp + beg);
-            handle->endp_vec[i] = const_cast<breg_wchar_t*>(targetbegp + end);
-        }
-    }
-
-    handle->pub.startp = handle->startp_vec.data();
-    handle->pub.endp = handle->endp_vec.data();
-    return 1;
+    return execute_match(handle, targetbegp, target, targetendp, 0, msg);
 }
 
 BREGEXP_API int BREGEXP_CALL BMatchW(
@@ -407,73 +563,7 @@ BREGEXP_API int BREGEXP_CALL BSubstExW(
         return -1;
     }
 
-    const PCRE2_SPTR16 subject = reinterpret_cast<PCRE2_SPTR16>(targetbegp);
-    const PCRE2_SIZE subject_len = static_cast<PCRE2_SIZE>(targetendp - targetbegp);
-    const PCRE2_SIZE start_offset = static_cast<PCRE2_SIZE>(target - targetbegp);
-
-    uint32_t sub_opts = PCRE2_SUBSTITUTE_EXTENDED |
-                        PCRE2_SUBSTITUTE_UNKNOWN_UNSET |
-                        PCRE2_SUBSTITUTE_UNSET_EMPTY |
-                        PCRE2_SUBSTITUTE_OVERFLOW_LENGTH;
-    if (handle->global) {
-        sub_opts |= PCRE2_SUBSTITUTE_GLOBAL;
-    }
-
-    PCRE2_SIZE buf_cap = std::max<PCRE2_SIZE>(subject_len * 2 + 64, 256);
-    handle->subst_buffer.resize(buf_cap);
-    PCRE2_SIZE out_len = buf_cap;
-
-    int rc = pcre2_substitute_16(
-        handle->code,
-        subject,
-        subject_len,
-        start_offset,
-        sub_opts,
-        handle->match_data,
-        handle->match_ctx,
-        reinterpret_cast<PCRE2_SPTR16>(handle->pcre2_replacement.data()),
-        static_cast<PCRE2_SIZE>(handle->pcre2_replacement.size()),
-        reinterpret_cast<PCRE2_UCHAR16*>(handle->subst_buffer.data()),
-        &out_len);
-
-    if (rc == PCRE2_ERROR_NOMEMORY) {
-        // PCRE2_SUBSTITUTE_OVERFLOW_LENGTH sets out_len to the required buffer size (including NUL)
-        handle->subst_buffer.resize(out_len + 1);
-        PCRE2_SIZE retry_len = handle->subst_buffer.size();
-        rc = pcre2_substitute_16(
-            handle->code,
-            subject,
-            subject_len,
-            start_offset,
-            sub_opts,
-            handle->match_data,
-            handle->match_ctx,
-            reinterpret_cast<PCRE2_SPTR16>(handle->pcre2_replacement.data()),
-            static_cast<PCRE2_SIZE>(handle->pcre2_replacement.size()),
-            reinterpret_cast<PCRE2_UCHAR16*>(handle->subst_buffer.data()),
-            &retry_len);
-        out_len = retry_len;
-    }
-
-    if (rc < 0) {
-        handle->pub.outp = nullptr;
-        handle->pub.outendp = nullptr;
-        write_error_msg(msg, u"Subst error: " + pcre2_error_to_u16(rc));
-        return -1;
-    }
-
-    if (rc == 0) {
-        handle->pub.outp = nullptr;
-        handle->pub.outendp = nullptr;
-        return 0;
-    }
-
-    handle->subst_buffer.resize(out_len);
-    const char16_t* result_start = handle->subst_buffer.data() + start_offset;
-    const char16_t* result_end = handle->subst_buffer.data() + out_len;
-    handle->pub.outp = as_breg_const(result_start);
-    handle->pub.outendp = as_breg_const(result_end);
-    return rc;
+    return execute_subst(handle, targetbegp, target, targetendp, msg);
 }
 
 BREGEXP_API int BREGEXP_CALL BSubstW(
@@ -483,6 +573,62 @@ BREGEXP_API int BREGEXP_CALL BSubstW(
     BREGEXP_W** rxp,
     breg_wchar_t* msg) {
     return BSubstExW(str, target, target, targetendp, rxp, msg);
+}
+
+BREGEXP_API int BREGEXP_CALL BoMatchW(
+    const breg_wchar_t* patternp,
+    const breg_wchar_t* optionp,
+    const breg_wchar_t* strstartp,
+    const breg_wchar_t* targetstartp,
+    const breg_wchar_t* targetendp,
+    int one_shot,
+    BREGEXP_W** rxp,
+    breg_wchar_t* msg) {
+    if (msg != nullptr) {
+        msg[0] = static_cast<breg_wchar_t>(0);
+    }
+
+    const breg_wchar_t* beg = (strstartp != nullptr) ? strstartp : targetstartp;
+    if (!validate_target_range(beg, targetstartp, targetendp, msg)) {
+        return -1;
+    }
+
+    BregPcre2Handle* handle = get_or_compile_native_handle(
+        patternp, nullptr, optionp, /*is_subst=*/false, rxp, msg);
+    if (handle == nullptr) {
+        return -1;
+    }
+
+    uint32_t extra_opts = (one_shot != 0) ? PCRE2_ANCHORED : 0u;
+    return execute_match(handle, beg, targetstartp, targetendp, extra_opts, msg);
+}
+
+BREGEXP_API int BREGEXP_CALL BoSubstW(
+    const breg_wchar_t* patternp,
+    const breg_wchar_t* substp,
+    const breg_wchar_t* optionp,
+    const breg_wchar_t* strstartp,
+    const breg_wchar_t* targetstartp,
+    const breg_wchar_t* targetendp,
+    BCallBackW /*callback*/,
+    BREGEXP_W** rxp,
+    breg_wchar_t* msg) {
+    if (msg != nullptr) {
+        msg[0] = static_cast<breg_wchar_t>(0);
+    }
+
+    const breg_wchar_t* beg = (strstartp != nullptr) ? strstartp : targetstartp;
+    if (!validate_target_range(beg, targetstartp, targetendp, msg)) {
+        return -1;
+    }
+
+    BregPcre2Handle* handle = get_or_compile_native_handle(
+        patternp, substp, optionp, /*is_subst=*/true, rxp, msg);
+    if (handle == nullptr) {
+        return -1;
+    }
+
+    return execute_subst(handle, beg, targetstartp, targetendp, msg);
 }
 
 BREGEXP_API void BREGEXP_CALL BRegfreeW(BREGEXP_W* rx) {

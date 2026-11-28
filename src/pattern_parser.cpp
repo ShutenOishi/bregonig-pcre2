@@ -292,4 +292,30 @@ std::u16string translate_replacement_to_pcre2(const std::u16string& rep) {
     return result;
 }
 
+
+bool parse_option_flags(
+    const char16_t* option_str,
+    bool allow_global,
+    uint32_t& out_pcre2_options,
+    bool& out_global,
+    std::u16string& err_msg) {
+    ParsedPattern tmp;
+    if (option_str == nullptr) {
+        out_pcre2_options = PCRE2_UTF | PCRE2_MATCH_INVALID_UTF;
+        out_global = false;
+        return true;
+    }
+    size_t len = 0;
+    while (option_str[len] != u'\0') {
+        ++len;
+    }
+    if (!parse_flags(option_str, 0, len, allow_global, tmp, err_msg)) {
+        return false;
+    }
+    out_pcre2_options = tmp.pcre2_options;
+    out_global = tmp.global;
+    return true;
+}
+
 }  // namespace bregonig_pcre2
+

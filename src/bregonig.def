@@ -6,5 +6,7 @@ EXPORTS
     BSubstW
     BSubstExW
     BRegfreeW
+    BoMatchW
+    BoSubstW
     BTransW
     BSplitW

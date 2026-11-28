@@ -7,6 +7,7 @@
   #include <wchar.h>
   typedef wchar_t breg_wchar_t;
   #define BREGEXP_CALL __cdecl
+  #define BREGEXP_CALLBACK_CALL __stdcall
   #if defined(BREGONIG_EXPORTS)
     #define BREGEXP_API __declspec(dllexport)
   #elif defined(BREGONIG_STATIC)
@@ -22,6 +23,7 @@
     typedef uint16_t breg_wchar_t;
   #endif
   #define BREGEXP_CALL
+  #define BREGEXP_CALLBACK_CALL
   #if defined(__GNUC__) || defined(__clang__)
     #define BREGEXP_API __attribute__((visibility("default")))
   #else
@@ -49,7 +51,7 @@ typedef struct bregexp {
     const breg_wchar_t*  outendp;    /* result string end ptr (subst) */
     int                  splitctr;   /* split result counter */
     const breg_wchar_t** splitp;     /* split result pointer array */
-    intptr_t             rsv1;       /* reserved for external use (x86: 4B, x64: 8B) */
+    intptr_t             rsv1;       /* reserved for external use (x86: 4B, x64/ARM64: 8B) */
     breg_wchar_t*        parap;      /* parameter start ptr, e.g. "s/xxx/yy/gi" */
     breg_wchar_t*        paraendp;   /* parameter end ptr */
     breg_wchar_t*        transtblp;  /* translate table ptr */
@@ -57,6 +59,8 @@ typedef struct bregexp {
     breg_wchar_t**       endp;       /* match string end ptr array [0..nparens] */
     int                  nparens;    /* number of capturing parentheses */
 } BREGEXP_W;
+
+typedef int (BREGEXP_CALLBACK_CALL *BCallBackW)(int kind, int value, ptrdiff_t index);
 
 /* Version information */
 BREGEXP_API const breg_wchar_t* BREGEXP_CALL BRegexpVersionW(void);
@@ -95,6 +99,31 @@ BREGEXP_API int BREGEXP_CALL BSubstExW(
 
 /* Resource cleanup */
 BREGEXP_API void BREGEXP_CALL BRegfreeW(BREGEXP_W* rx);
+
+/*
+ * Native delimiter-free bregonig APIs (k-takata/bregonig compatible).
+ * Pass raw pattern, replacement, and option strings directly without Perl delimiters.
+ */
+BREGEXP_API int BREGEXP_CALL BoMatchW(
+    const breg_wchar_t* patternp,
+    const breg_wchar_t* optionp,
+    const breg_wchar_t* strstartp,
+    const breg_wchar_t* targetstartp,
+    const breg_wchar_t* targetendp,
+    int one_shot,
+    BREGEXP_W** rxp,
+    breg_wchar_t* msg);
+
+BREGEXP_API int BREGEXP_CALL BoSubstW(
+    const breg_wchar_t* patternp,
+    const breg_wchar_t* substp,
+    const breg_wchar_t* optionp,
+    const breg_wchar_t* strstartp,
+    const breg_wchar_t* targetstartp,
+    const breg_wchar_t* targetendp,
+    BCallBackW callback,
+    BREGEXP_W** rxp,
+    breg_wchar_t* msg);
 
 /*
  * Compatibility stubs required by Sakura Editor's CBregexpDll2::InitDllImp()

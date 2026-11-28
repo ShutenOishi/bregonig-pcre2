@@ -52,6 +52,16 @@ bool parse_perl_pattern(
     std::u16string& err_msg);
 
 /*
+ * Parse raw option flag string for delimiter-free BoMatchW / BoSubstW APIs.
+ */
+bool parse_option_flags(
+    const char16_t* option_str,
+    bool allow_global,
+    uint32_t& out_pcre2_options,
+    bool& out_global,
+    std::u16string& err_msg);
+
+/*
  * Convert Perl/bregonig replacement escapes (\1-\9, $&, $+{name}) to PCRE2_SUBSTITUTE_EXTENDED syntax.
  */
 std::u16string translate_replacement_to_pcre2(const std::u16string& rep);

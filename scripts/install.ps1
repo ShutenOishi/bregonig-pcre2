@@ -15,7 +15,7 @@
     "standalone" (1-file bregonig.dll, default) or "dynamic" (bregonig.dll + pcre2-16.dll).
 
 .PARAMETER Arch
-    "win32" (default, for standard Sakura Editor 2.4.3) or "x64".
+    "win32" (default, for standard Sakura Editor 2.4.3), "x64", or "arm64".
 
 .PARAMETER Version
     GitHub Release tag (e.g. "v1.2.0") or "latest" (default).
@@ -40,7 +40,7 @@ param(
     [string]$SakuraDir = "",
     [ValidateSet("standalone", "dynamic")]
     [string]$Flavor = "standalone",
-    [ValidateSet("win32", "x64")]
+    [ValidateSet("win32", "x64", "arm64")]
     [string]$Arch = "win32",
     [string]$Version = "latest",
     [switch]$Uninstall

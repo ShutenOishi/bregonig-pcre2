@@ -372,7 +372,125 @@ void test_deep_nesting_and_jit_stack() {
     BRegfreeW(rx);
 }
 
+
+void test_sakura_issue_regressions() {
+    std::cout << "Running test_sakura_issue_regressions...\n";
+    BREGEXP_W* rx = nullptr;
+    breg_wchar_t msg[BREGEXP_MAX_ERROR_MESSAGE_LEN] = {};
+
+    // Issue #1943: \xHH hex escapes in search patterns
+    const breg_string text_hex = BSTR("hello\tAB world");
+    const breg_string pat_hex  = BSTR("/\x09\x41\x42/k");
+    int rc = BMatchW(pat_hex.c_str(), text_hex.data(), text_hex.data() + text_hex.size(), &rx, msg);
+    CHECK(rc == 1);
+    CHECK(msg[0] == 0);
+    CHECK(slice(rx->startp[0], rx->endp[0]) == BSTR("\tAB"));
+
+    // Issue #2851: zero-length match substitution must not swallow following character
+    const breg_string text_zl = BSTR("foo bar");
+    const breg_string pat_zl  = BSTR("s/(?=bar)/[Z]/");
+    rc = BSubstW(pat_zl.c_str(), text_zl.data(), text_zl.data() + text_zl.size(), &rx, msg);
+    CHECK(rc == 1);
+    CHECK(slice(rx->outp, rx->outendp) == BSTR("foo [Z]bar"));
+
+    // Issue #2280 / CBregexp::Compile() dummy NUL buffer compile -> BMatchExW(nullptr, ...)
+    const breg_wchar_t dummy_buf[2] = {0, 0};
+    const breg_string pat_crlf = BSTR("/abc(?<![\\r\\n])(?=\\r|$)/km");
+    BRegfreeW(rx);
+    rx = nullptr;
+    BMatchW(pat_crlf.c_str(), dummy_buf, dummy_buf + 1, &rx, msg);
+    CHECK(msg[0] == 0);
+    CHECK(rx != nullptr);
+
+    const breg_string line_crlf = BSTR("xxx abc\r\n");
+    rc = BMatchExW(nullptr, line_crlf.data(), line_crlf.data(), line_crlf.data() + line_crlf.size(), &rx, msg);
+    CHECK(rc == 1);
+    CHECK(slice(rx->startp[0], rx->endp[0]) == BSTR("abc"));
+
+    BRegfreeW(rx);
+}
+
+void test_native_bo_apis() {
+    std::cout << "Running test_native_bo_apis...\n";
+    BREGEXP_W* rx = nullptr;
+    breg_wchar_t msg[BREGEXP_MAX_ERROR_MESSAGE_LEN] = {};
+
+    // Delimiter-free BoMatchW with slashes and '#' directly in pattern
+    const breg_string pat = BSTR("(a/b#c)");
+    const breg_string opt = BSTR("ki");
+    const breg_string text = BSTR("xx A/B#C yy");
+
+    int rc = BoMatchW(pat.c_str(), opt.c_str(), text.data(), text.data(), text.data() + text.size(), 0, &rx, msg);
+    CHECK(rc == 1);
+    CHECK(msg[0] == 0);
+    CHECK(slice(rx->startp[1], rx->endp[1]) == BSTR("A/B#C"));
+    BREGEXP_W* cached = rx;
+
+    // Cache reuse with identical pattern/option
+    rc = BoMatchW(pat.c_str(), opt.c_str(), text.data(), text.data() + 3, text.data() + text.size(), 1, &rx, msg);
+    CHECK(rc == 1);
+    CHECK(rx == cached);
+
+    // one_shot=1 (anchored) at offset 0 must fail because match starts at offset 3
+    rc = BoMatchW(pat.c_str(), opt.c_str(), text.data(), text.data(), text.data() + text.size(), 1, &rx, msg);
+    CHECK(rc == 0);
+
+    // Delimiter-free BoSubstW with global flag and backrefs
+    BRegfreeW(rx);
+    rx = nullptr;
+    const breg_string spat = BSTR("([a-z]+)/([0-9]+)");
+    const breg_string srep = BSTR("\\2#\\1");
+    const breg_string sopt = BSTR("kg");
+    const breg_string stext = BSTR("pre x/1 y/2");
+    rc = BoSubstW(spat.c_str(), srep.c_str(), sopt.c_str(),
+                  stext.data(), stext.data() + 4, stext.data() + stext.size(),
+                  nullptr, &rx, msg);
+    CHECK(rc == 2);
+    CHECK(msg[0] == 0);
+    CHECK(slice(rx->outp, rx->outendp) == BSTR("1#x 2#y"));
+
+    BRegfreeW(rx);
+}
+
+void test_parallel_grep_stress() {
+    std::cout << "Running test_parallel_grep_stress...\n";
+    constexpr int kThreads = 16;
+    constexpr int kIters = 200;
+
+    std::vector<std::thread> workers;
+    workers.reserve(kThreads);
+    for (int tid = 0; tid < kThreads; ++tid) {
+        workers.emplace_back([tid, kIters]() {
+            breg_wchar_t msg[BREGEXP_MAX_ERROR_MESSAGE_LEN] = {};
+            const breg_string pat_m = BSTR("/\\[WARN\\] id=([0-9]+)/k");
+            const breg_string pat_bo = BSTR("user=([a-z]+)");
+            const breg_string opt_bo = BSTR("k");
+            const breg_string text = BSTR("2026 [WARN] id=777 user=sakura");
+
+            for (int i = 0; i < kIters; ++i) {
+                BREGEXP_W* rx = nullptr;
+                int rc = BMatchExW(pat_m.c_str(), text.data(), text.data(), text.data() + text.size(), &rx, msg);
+                CHECK(rc == 1 && msg[0] == 0);
+                BRegfreeW(rx);
+
+                BREGEXP_W* rx2 = nullptr;
+                int rc2 = BoMatchW(pat_bo.c_str(), opt_bo.c_str(), text.data(), text.data(), text.data() + text.size(), 0, &rx2, msg);
+                CHECK(rc2 == 1 && msg[0] == 0);
+                if (rc2 == 1 && rx2 != nullptr) {
+                    CHECK(slice(rx2->startp[1], rx2->endp[1]) == BSTR("sakura"));
+                }
+                BRegfreeW(rx2);
+            }
+            (void)tid;
+        });
+    }
+    for (auto& th : workers) {
+        th.join();
+    }
+}
+
 }  // namespace
+
 
 int main() {
     test_abi_layout();
@@ -385,6 +503,9 @@ int main() {
     test_redos_protection();
     test_multithread_safety();
     test_deep_nesting_and_jit_stack();
+    test_sakura_issue_regressions();
+    test_native_bo_apis();
+    test_parallel_grep_stress();
 
     const int failed = g_failed.load();
     if (failed == 0) {

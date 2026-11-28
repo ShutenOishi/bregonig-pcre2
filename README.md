@@ -1,6 +1,6 @@
 # bregonig-pcre2
 
-[日本語](README.md) | [English](README.en.md) | **[導入前後の機能比較表・ベンチマーク](docs/comparison.md)** | **[Releases（ダウンロード）](https://github.com/ShutenOishi/bregonig-pcre2/releases)**
+[日本語](README.md) | [English](README.en.md) | **[導入前後の機能比較表・ベンチマーク](docs/comparison.md)** | **[サクラエディタ PR 提案書](docs/sakura-pr-proposal.md)** | **[Releases（ダウンロード）](https://github.com/ShutenOishi/bregonig-pcre2/releases)**
 
 サクラエディタ 2.4.3（Unicode 版）の正規表現エンジンを、最新の **PCRE2** へ差し替えられる `bregonig.dll` 互換ラッパーです。
 
@@ -126,6 +126,7 @@ gh attestation verify bregonig-pcre2-win32-standalone.zip --repo ShutenOishi/bre
 | `BMatchW` / `BMatchExW` | Perl 形式パターンによる検索（`BMatchExW` は `targetbegp` 基準の開始位置指定に対応） |
 | `BSubstW` / `BSubstExW` | Perl 形式パターンによる単発・グローバル置換 |
 | `BRegfreeW` | `BREGEXP_W*` および内部の PCRE2 リソースを安全に解放 |
+| `BoMatchW` / `BoSubstW` | デリミタ不要のネイティブ検索・置換 API（`k-takata/bregonig` 互換） |
 | `BTransW` / `BSplitW` | サクラエディタ `CBregexpDll2::InitDllImp()` のロード要件を満たす互換スタブ |
 
 ### ディレクトリ構成
@@ -178,7 +179,7 @@ ctest --test-dir build-win32-standalone -C Release --output-on-failure
 .\build-win32-standalone\bin\Release\bench_bregonig.exe .\build-win32-standalone\bin\Release\bregonig.dll
 ```
 
-※ x64 版をビルドする場合は `-A x64` に変更します。
+※ x64 版は `-A x64`、ARM64 版は `-A ARM64` に変更します（`scripts/install.ps1 -Arch arm64` にも対応）。
 
 #### vcpkg を使用する場合
 

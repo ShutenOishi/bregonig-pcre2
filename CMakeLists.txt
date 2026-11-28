@@ -6,7 +6,7 @@ if(POLICY CMP0091)
 endif()
 
 project(bregonig_pcre2
-    VERSION 1.3.0
+    VERSION 1.4.0
     DESCRIPTION "bregonig.dll compatible PCRE2 wrapper DLL for Sakura Editor 2.4.3 (Unicode)"
     LANGUAGES C CXX
 )

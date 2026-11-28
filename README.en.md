@@ -1,6 +1,6 @@
 # bregonig-pcre2
 
-[日本語](README.md) | [English](README.en.md) | **[Before & After Comparison & Benchmarks](docs/comparison.en.md)** | **[Releases (Download)](https://github.com/ShutenOishi/bregonig-pcre2/releases)**
+[日本語](README.md) | [English](README.en.md) | **[Before & After Comparison & Benchmarks](docs/comparison.en.md)** | **[Sakura Editor PR Proposal](docs/sakura-pr-proposal.en.md)** | **[Releases (Download)](https://github.com/ShutenOishi/bregonig-pcre2/releases)**
 
 A drop-in **`bregonig.dll`-compatible PCRE2 wrapper DLL** for **Sakura Editor 2.4.3 (Unicode / UTF-16LE)**.
 
@@ -122,6 +122,7 @@ For manual UI verification, see the **[Sakura Editor 2.4.3 Manual E2E Checklist]
 | `BMatchW` / `BMatchExW` | Perl-style pattern matching (`BMatchExW` preserves `targetbegp` context) |
 | `BSubstW` / `BSubstExW` | Perl-style single and global substitution |
 | `BRegfreeW` | Safely releases `BREGEXP_W*` and all PCRE2 resources |
+| `BoMatchW` / `BoSubstW` | Delimiter-free native match/subst APIs (`k-takata/bregonig` compatible) |
 | `BTransW` / `BSplitW` | Compatibility stubs required by Sakura Editor's `CBregexpDll2::InitDllImp()` |
 
 ### Directory Structure
@@ -174,7 +175,7 @@ ctest --test-dir build-win32-standalone -C Release --output-on-failure
 .\build-win32-standalone\bin\Release\bench_bregonig.exe .\build-win32-standalone\bin\Release\bregonig.dll
 ```
 
-Use `-A x64` for 64-bit builds.
+Use `-A x64` for 64-bit builds or `-A ARM64` for Windows ARM64 builds (`scripts/install.ps1 -Arch arm64` is also supported).
 
 #### Using vcpkg
 
