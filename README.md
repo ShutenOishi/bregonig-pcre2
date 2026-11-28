@@ -4,11 +4,11 @@
 
 サクラエディタ 2.4.3（Unicode 版）の正規表現エンジンを、最新の **PCRE2** へ差し替えられる `bregonig.dll` 互換ラッパーです。
 
-用途に合わせて **2 つの配布形式** から選べます：
+用途に合わせて **2 つの配布形式**（Win32 / x64 / ARM64 の 3 アーキテクチャ対応）から選べます：
 
-- **単体版（`win32-standalone.zip` / `x64-standalone.zip` — 1 ファイル構成）:** PCRE2 を内蔵した **`bregonig.dll` 1 ファイルのみ**。従来の `bregonig.dll` と同じ 1 ファイル差し替えだけで導入できます。
-- **動的リンク版（`win32.zip` / `x64.zip` — 2 ファイル構成）:** `bregonig.dll` と `pcre2-16.dll` を分離。将来の PCRE2 更新時は **`pcre2-16.dll` を上書きするだけ** で最新化できます。
-- **高速・安全・追加ランタイム不要（両版共通）:** SLJIT による高速検索（標準 `bregonig.dll` 比 **約 3.9〜5.6 倍**）、ReDoS（破滅的バックトラック）遮断、不正 UTF-16 耐性（`PCRE2_MATCH_INVALID_UTF`）、静的 CRT（`/MT` — `VCRUNTIME140.dll` 不要）、LTCG 最適化を備えています。
+- **単体版（`*-standalone.zip` — 1 ファイル構成）:** PCRE2 を内蔵した **`bregonig.dll` 1 ファイルのみ**。従来の `bregonig.dll` と同じ 1 ファイル差し替えだけで導入できます。
+- **動的リンク版（`win32.zip` / `x64.zip` / `arm64.zip` — 2 ファイル構成）:** `bregonig.dll` と `pcre2-16.dll` を分離。将来の PCRE2 更新時は **`pcre2-16.dll` を上書きするだけ** で最新化できます。
+- **高速・安全・追加ランタイム不要（両版共通）:** SLJIT による高速検索（標準 `bregonig.dll` 比 **約 3.6〜6.1 倍**）、ReDoS（破滅的バックトラック）遮断、不正 UTF-16 耐性（`PCRE2_MATCH_INVALID_UTF`）、静的 CRT（`/MT` — `VCRUNTIME140.dll` 不要）、LTCG 最適化を備えています。
 
 > 標準の `bregonig.dll` との詳しい違い・Windows 同一環境での実測ベンチマークは **[導入前後の機能比較表](docs/comparison.md)** をご覧ください。
 
@@ -33,7 +33,7 @@
 
 1. サクラエディタ 2.4.3 が起動している場合は終了します。
 2. サクラエディタのインストールフォルダ（`sakura.exe` があるフォルダ）にある既存の `bregonig.dll` を、念のため `bregonig.dll.bak` などにリネームしてバックアップします。
-3. [Releases](https://github.com/ShutenOishi/bregonig-pcre2/releases) から **Win32 (x86) 版** の ZIP をダウンロードし、中身の DLL を `sakura.exe` と同じフォルダへ配置します（x64 版サクラエディタをお使いの場合は `x64` 版を使用してください）。
+3. [Releases](https://github.com/ShutenOishi/bregonig-pcre2/releases) から **Win32 (x86) 版** の ZIP をダウンロードし、中身の DLL を `sakura.exe` と同じフォルダへ配置します（x64 版・ARM64 版サクラエディタをお使いの場合は対応アーキテクチャ版を使用してください）。
 
 | 配布ファイル（Win32 / サクラエディタ 2.4.3 標準版） | 配置するファイル | おすすめの用途 |
 | --- | --- | --- |
@@ -99,8 +99,8 @@ gh attestation verify bregonig-pcre2-win32-standalone.zip --repo ShutenOishi/bre
 
 ## よくある質問・注意点
 
-- **Win32 (x86) と x64 のどちらを使えばよいですか？**
-  サクラエディタ 2.4.3 の公式配布版は **Win32 (x86)** です。特別な 64bit 版ビルドを使っていない限り Win32 (x86) 版を使用してください。
+- **Win32 (x86) / x64 / ARM64 のどれを使えばよいですか？**
+  サクラエディタ 2.4.3 の公式配布版は **Win32 (x86)** です。特別な x64 版や ARM64 版ビルドを使っていない限り Win32 (x86) 版を使用してください。
 - **Visual C++ 再頒布可能パッケージのインストールは必要ですか？**
   不要です。配布 DLL は静的 CRT（`/MT`）でビルドされており、`VCRUNTIME140.dll` 等に依存しません。
 - **元の `bregonig.dll` に戻すには？**
@@ -118,7 +118,7 @@ gh attestation verify bregonig-pcre2-win32-standalone.zip --repo ShutenOishi/bre
 - **`BREGEXP_W` ABI 互換:** [`k-takata/bregonig`](https://github.com/k-takata/bregonig) の `bregexp.h` およびサクラエディタ `CBregexpDll2.h` と同一レイアウトの `BREGEXP_W` をラッパー構造体 `BregPcre2Handle` の先頭（`offsetof == 0`）に配置し、内部状態を末尾に隠蔽します。
 - **コンパイルキャッシュ・JIT・CRT 安全性:** `*rxp != nullptr` かつ同一パターン（または `str == nullptr`）時は `pcre2_code_16*` を再利用します。`pcre2_jit_compile_16(..., PCRE2_JIT_COMPLETE)` は失敗時に通常マッチングへフォールバックし、PCRE2 が確保したリソースはすべて PCRE2 API で解放します。
 
-### エクスポート関数（`__cdecl` / `.def` 名前装飾なし）
+### エクスポート関数（`__cdecl` / `.def` 名前装飾なし・計 10 関数）
 
 | 関数名 | 概要 |
 | --- | --- |
@@ -133,29 +133,32 @@ gh attestation verify bregonig-pcre2-win32-standalone.zip --repo ShutenOishi/bre
 
 ```text
 bregonig-pcre2/
-├── CMakeLists.txt              # Win32 (x86) / x64・動的/静的リンク・/MT・LTCG・.rc 対応 CMake
-├── CMakePresets.json           # Visual Studio Win32 / x64 × 動的/単体 ビルドプリセット
+├── CMakeLists.txt              # Win32 / x64 / ARM64・動的/静的リンク・/MT・LTCG・.rc 対応 CMake
+├── CMakePresets.json           # Visual Studio Win32 / x64 / ARM64 × 動的/単体 ビルドプリセット
 ├── LICENSE                     # MIT ライセンス
 ├── README.md                   # 日本語ドキュメント（本ファイル）
 ├── README.en.md                # 英語ドキュメント
-├── .github/workflows/ci.yml    # GitHub Actions CI & Releases（SHA256SUMS.txt・Attestations 含む）
+├── .github/workflows/ci.yml    # GitHub Actions CI & Releases（6 ビルド・SHA256SUMS.txt・Attestations）
 ├── scripts/
 │   └── install.ps1             # PowerShell 自動導入・SHA-256 検証・原状復帰スクリプト
 ├── docs/
 │   ├── comparison.md           # 導入前後の機能比較表・ベンチマーク（日本語）
 │   ├── comparison.en.md        # 導入前後の機能比較表・ベンチマーク（英語）
+│   ├── manual-test.md          # サクラエディタ 2.4.3 実機 E2E テストチェックリスト（日本語）
+│   ├── manual-test.en.md       # サクラエディタ 2.4.3 実機 E2E テストチェックリスト（英語）
+│   ├── sakura-pr-proposal.md   # サクラエディタ本体向け PR / Discussion 提案書ドラフト
 │   └── ci-workflow.yml         # CI ワークフロー正本
 ├── include/
 │   └── bregonig.h              # BREGEXP_W 構造体定義および公開 API ヘッダ
 ├── src/
-│   ├── bregonig.def            # 名前装飾なし __cdecl エクスポート定義ファイル
+│   ├── bregonig.def            # 名前装飾なし __cdecl エクスポート定義ファイル（10 関数）
 │   ├── bregonig.rc.in          # Windows DLL バージョンリソーステンプレート
 │   ├── bregonig_internal.hpp   # 内部ラッパー構造体（BregPcre2Handle）およびパーサー宣言
 │   ├── pattern_parser.cpp      # Perl 形式デリミタパーサー＆置換文字列前処理
 │   ├── pcre2_wrapper.cpp       # PCRE2-16 ラッパー実装（API 本体・キャッシュ・JIT・安全制限）
 │   └── dllmain.cpp             # Windows DllMain
 └── tests/
-    ├── test_bregonig.cpp       # C++ 単体テストスイート（全 10 スイート：並列・JIT 含む）
+    ├── test_bregonig.cpp       # C++ 単体テストスイート（全 13 スイート：並列・イシュー回帰含む）
     └── bench_bregonig.cpp      # 任意 DLL 動的ロード対応のマイクロベンチマーク
 ```
 

@@ -1,14 +1,14 @@
 # bregonig-pcre2
 
-[日本語](README.md) | [English](README.en.md) | **[Before & After Comparison & Benchmarks](docs/comparison.en.md)** | **[Sakura Editor PR Proposal](docs/sakura-pr-proposal.en.md)** | **[Releases (Download)](https://github.com/ShutenOishi/bregonig-pcre2/releases)**
+[日本語](README.md) | [English](README.en.md) | **[Before & After Comparison & Benchmarks](docs/comparison.en.md)** | **[Sakura Editor PR Proposal (Japanese)](docs/sakura-pr-proposal.md)** | **[Releases (Download)](https://github.com/ShutenOishi/bregonig-pcre2/releases)**
 
 A drop-in **`bregonig.dll`-compatible PCRE2 wrapper DLL** for **Sakura Editor 2.4.3 (Unicode / UTF-16LE)**.
 
-Available in **two distribution flavors**:
+Available in **two distribution flavors** across **Win32 / x64 / ARM64**:
 
-- **Standalone build (`win32-standalone.zip` / `x64-standalone.zip` — 1 file):** Statically embeds PCRE2 into a single **`bregonig.dll`** — drop-in 1-file replacement just like the original `bregonig.dll`.
-- **Dynamic-link build (`win32.zip` / `x64.zip` — 2 files):** Separates `bregonig.dll` and `pcre2-16.dll`. Future PCRE2 upgrades only require **replacing `pcre2-16.dll`**.
-- **Fast, Safe & Zero Extra Runtime (both builds):** SLJIT acceleration (**~3.9x–5.6x faster** than bundled `bregonig.dll`), ReDoS backtracking limits, invalid UTF-16 tolerance (`PCRE2_MATCH_INVALID_UTF`), static CRT (`/MT` — no `VCRUNTIME140.dll` required), and MSVC LTCG optimization.
+- **Standalone build (`*-standalone.zip` — 1 file):** Statically embeds PCRE2 into a single **`bregonig.dll`** — drop-in 1-file replacement just like the original `bregonig.dll`.
+- **Dynamic-link build (`win32.zip` / `x64.zip` / `arm64.zip` — 2 files):** Separates `bregonig.dll` and `pcre2-16.dll`. Future PCRE2 upgrades only require **replacing `pcre2-16.dll`**.
+- **Fast, Safe & Zero Extra Runtime (both builds):** SLJIT acceleration (**~3.6x–6.1x faster** than bundled `bregonig.dll`), ReDoS backtracking limits, invalid UTF-16 tolerance (`PCRE2_MATCH_INVALID_UTF`), static CRT (`/MT` — no `VCRUNTIME140.dll` required), and MSVC LTCG optimization.
 
 > See **[Before & After Comparison & Benchmarks](docs/comparison.en.md)** for full feature and Windows benchmark details.
 
@@ -33,7 +33,7 @@ Use [`scripts/install.ps1`](scripts/install.ps1) to auto-detect Sakura Editor, b
 
 1. Close all running instances of Sakura Editor 2.4.3.
 2. Back up the existing `bregonig.dll` in your Sakura Editor folder (next to `sakura.exe`), e.g. rename it to `bregonig.dll.bak`.
-3. Download a **Win32 (x86)** archive from [Releases](https://github.com/ShutenOishi/bregonig-pcre2/releases) and copy the DLL file(s) into the same folder as `sakura.exe` (use `x64` if running a 64-bit build of Sakura Editor):
+3. Download a **Win32 (x86)** archive from [Releases](https://github.com/ShutenOishi/bregonig-pcre2/releases) and copy the DLL file(s) into the same folder as `sakura.exe` (use `x64` or `arm64` if running a matching Sakura Editor build):
 
 | Archive (Win32 / Standard Sakura Editor 2.4.3) | Files to Copy | Best For |
 | --- | --- | --- |
@@ -93,12 +93,12 @@ For manual UI verification, see the **[Sakura Editor 2.4.3 Manual E2E Checklist]
 
 ## Upgrading PCRE2 in the Future
 
-- **Dynamic build (2 files):** **No rebuild of `bregonig.dll` is required.** Close Sakura Editor and overwrite `pcre2-16.dll` with a newer matching-architecture build (`Win32` or `x64`); the displayed version updates automatically.
+- **Dynamic build (2 files):** **No rebuild of `bregonig.dll` is required.** Close Sakura Editor and overwrite `pcre2-16.dll` with a newer matching-architecture build (`Win32`, `x64`, or `ARM64`); the displayed version updates automatically.
 - **Standalone build (1 file):** Re-run `.\scripts\install.ps1` or replace `bregonig.dll` from the newer `bregonig-pcre2-*-standalone.zip` release.
 
 ## FAQ & Notes
 
-- **Win32 (x86) vs x64:** Official Sakura Editor 2.4.3 releases are **Win32 (x86)**. Use the Win32 build unless you specifically run an x64 build of Sakura Editor.
+- **Win32 (x86) vs x64 vs ARM64:** Official Sakura Editor 2.4.3 releases are **Win32 (x86)**. Use the Win32 build unless you specifically run an x64 or ARM64 build of Sakura Editor.
 - **Do I need the Visual C++ Redistributable?** No — release binaries are built with static CRT (`/MT`) and have no dependency on `VCRUNTIME140.dll`.
 - **Rolling back:** Run `.\scripts\install.ps1 -Uninstall`, or delete the placed DLL(s) and restore your original `bregonig.dll` backup.
 
@@ -114,7 +114,7 @@ For manual UI verification, see the **[Sakura Editor 2.4.3 Manual E2E Checklist]
 - **`BREGEXP_W` ABI Compatibility:** Matches [`k-takata/bregonig`](https://github.com/k-takata/bregonig) (`bregexp.h`) and Sakura Editor (`CBregexpDll2.h`), embedding `BREGEXP_W` at offset `0` of internal `BregPcre2Handle`.
 - **Caching, JIT & CRT Safety:** Reuses compiled `pcre2_code_16*` on identical patterns or `str == nullptr`, attempts `pcre2_jit_compile_16(..., PCRE2_JIT_COMPLETE)` with automatic fallback, and frees all PCRE2 objects strictly via PCRE2 APIs.
 
-### Exported Functions (`__cdecl` / Undecorated via `.def`)
+### Exported Functions (`__cdecl` / Undecorated via `.def` — 10 functions)
 
 | Function | Description |
 | --- | --- |
@@ -129,29 +129,32 @@ For manual UI verification, see the **[Sakura Editor 2.4.3 Manual E2E Checklist]
 
 ```text
 bregonig-pcre2/
-├── CMakeLists.txt              # Win32 (x86) & x64, dynamic & standalone, /MT, LTCG, .rc CMake build
-├── CMakePresets.json           # Visual Studio Win32 / x64 × dynamic / standalone presets
+├── CMakeLists.txt              # Win32 / x64 / ARM64, dynamic & standalone, /MT, LTCG, .rc CMake build
+├── CMakePresets.json           # Visual Studio Win32 / x64 / ARM64 × dynamic / standalone presets
 ├── LICENSE                     # MIT License
 ├── README.md                   # Japanese documentation (primary)
 ├── README.en.md                # English documentation (this file)
-├── .github/workflows/ci.yml    # GitHub Actions CI & Release workflow (SHA256SUMS.txt & Attestations)
+├── .github/workflows/ci.yml    # GitHub Actions CI & Release workflow (6 builds, SHA256SUMS.txt & Attestations)
 ├── scripts/
 │   └── install.ps1             # PowerShell installer / verifier / uninstaller
 ├── docs/
 │   ├── comparison.md           # Before/After comparison & benchmarks (Japanese)
 │   ├── comparison.en.md        # Before/After comparison & benchmarks (English)
+│   ├── manual-test.md          # Sakura Editor 2.4.3 manual E2E checklist (Japanese)
+│   ├── manual-test.en.md       # Sakura Editor 2.4.3 manual E2E checklist (English)
+│   ├── sakura-pr-proposal.md   # Upstream Sakura Editor PR / Discussion proposal (Japanese)
 │   └── ci-workflow.yml         # Canonical CI workflow template
 ├── include/
 │   └── bregonig.h              # Public ABI-compatible BREGEXP_W header
 ├── src/
-│   ├── bregonig.def            # Undecorated __cdecl export definitions
+│   ├── bregonig.def            # Undecorated __cdecl export definitions (10 functions)
 │   ├── bregonig.rc.in          # Windows DLL version resource template
 │   ├── bregonig_internal.hpp   # Internal wrapper handle & parser declarations
 │   ├── pattern_parser.cpp      # Perl-style delimiter parser & replacement pre-processor
 │   ├── pcre2_wrapper.cpp       # PCRE2-16 wrapper implementation
 │   └── dllmain.cpp             # Windows DllMain
 └── tests/
-    ├── test_bregonig.cpp       # Standalone C++ unit test suite (10 suites incl. MT & JIT stack)
+    ├── test_bregonig.cpp       # Standalone C++ unit test suite (13 suites incl. MT & Sakura regressions)
     └── bench_bregonig.cpp      # Dynamic DLL loader micro-benchmark
 ```
 
