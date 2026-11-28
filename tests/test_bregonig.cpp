@@ -283,7 +283,7 @@ void test_multithread_safety() {
     workers.reserve(kThreads);
 
     for (int tid = 0; tid < kThreads; ++tid) {
-        workers.emplace_back([tid]() {
+        workers.emplace_back([tid, kIters]() {
             const breg_wchar_t* ver = BRegexpVersionW();
             CHECK(ver != nullptr && bstrlen(ver) > 0);
 
