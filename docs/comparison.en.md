@@ -40,7 +40,7 @@ Measured **on the same machine, inside a single job** by the GitHub Actions `ben
 | **3. Global substitution + `\U` backrefs** (20,000 lines) | 51.65 ms | **10.26 ms** | **9.90 ms** | **5.03x / 5.22x** |
 | **4. ReDoS guard** (`/(a+)+$/` vs `'a'x30+'b'`) | > 3,000 ms (timeout, no match limit) | **0.60 ms** | **0.77 ms** | **>5,000x / >3,896x** |
 
-Notes: Scenarios 1-2 report 10,000 hits and Scenario 3 reports 40,000 substitutions for all three DLLs. In Scenario 4 the original `bregonig.dll` did not finish within 3 seconds (no match limit), while `bregonig-pcre2` aborts safely in under 1 ms with an error (`rc=-1`) thanks to its backtrack limit. Dynamic vs. standalone performance is within measurement noise.
+Notes: Scenarios 1-2 report 10,000 hits and Scenario 3 reports 40,000 substitutions for all three DLLs. In Scenario 4 the original `bregonig.dll` did not finish within 3 seconds (no match limit), while `bregonig-pcre2` aborts safely in under 1 ms with an error (`rc=-1`) thanks to its backtrack limit. In Win32 measurements the standalone build is slightly faster than the dynamic build, though the difference is negligible in everyday interactive use.
 
 ## Key Benefits
 
