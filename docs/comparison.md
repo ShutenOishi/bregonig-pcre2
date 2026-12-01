@@ -54,4 +54,4 @@ GitHub Actions の `benchmark-comparison` ジョブ（`windows-2022`、Win32 / x
 
 - **Onigmo 固有構文との細かな差異:** Onigmo 固有の文字クラス交差（`[a-z&&[^c-f]]`）や一部の Onigmo 専用シンタックスは PCRE2 では構文が異なる場合があります。一般的な Perl 互換正規表現であればそのまま動作します。
 - **不正 UTF-16 を含むファイル:** `PCRE2_MATCH_INVALID_UTF` によりエラーにはならず有効な文字列部分を検索できますが、孤立サロゲート自体を `.` でまたいでマッチさせることはできません（PCRE2 仕様）。
-- **元に戻したい場合:** `.\scripts\install.ps1 -Uninstall` を実行するか、配置した `bregonig.dll`（動的リンク版の場合は `pcre2-16.dll` も）を削除し、バックアップしておいた元の `bregonig.dll` を戻すだけでいつでも原状復帰できます。
+- **元に戻したい場合:** `powershell -ExecutionPolicy Bypass -File .\install.ps1 -Uninstall` を実行するか、配置した `bregonig.dll`（動的リンク版の場合は `pcre2-16.dll` も）を削除し、バックアップしておいた元の `bregonig.dll` を戻すだけでいつでも原状復帰できます。

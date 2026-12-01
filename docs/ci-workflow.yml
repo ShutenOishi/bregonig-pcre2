@@ -219,10 +219,13 @@ jobs:
           path: release-assets
           merge-multiple: true
 
+      - name: Copy install.ps1 to release-assets
+        run: cp scripts/install.ps1 release-assets/install.ps1
+
       - name: Generate SHA256SUMS.txt
         working-directory: release-assets
         run: |
-          sha256sum bregonig-pcre2-*.zip > SHA256SUMS.txt
+          sha256sum bregonig-pcre2-*.zip install.ps1 > SHA256SUMS.txt
           cat SHA256SUMS.txt
 
       - name: Attest build provenance (SLSA)
@@ -230,6 +233,7 @@ jobs:
         with:
           subject-path: |
             release-assets/bregonig-pcre2-*.zip
+            release-assets/install.ps1
             release-assets/SHA256SUMS.txt
 
       - name: Publish or update GitHub Release
@@ -238,9 +242,9 @@ jobs:
         run: |
           TAG="${{ github.event_name == 'workflow_dispatch' && inputs.release_tag || github.ref_name }}"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" release-assets/*.zip release-assets/SHA256SUMS.txt --clobber
+            gh release upload "$TAG" release-assets/*.zip release-assets/install.ps1 release-assets/SHA256SUMS.txt --clobber
           else
-            gh release create "$TAG" release-assets/*.zip release-assets/SHA256SUMS.txt \
+            gh release create "$TAG" release-assets/*.zip release-assets/install.ps1 release-assets/SHA256SUMS.txt \
               --title "bregonig-pcre2 $TAG" \
               --generate-notes
           fi

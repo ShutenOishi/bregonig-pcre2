@@ -54,4 +54,4 @@ Notes: Scenarios 1–2 report 50,000 hits and Scenario 3 reports 500,000 substit
 
 - **Minor Onigmo Dialect Differences:** Onigmo-specific extensions such as character-class intersection (`[a-z&&[^c-f]]`) differ in PCRE2. Standard Perl-compatible expressions work as expected.
 - **Invalid UTF-16 Handling:** `PCRE2_MATCH_INVALID_UTF` prevents UTF-16 validation errors on files containing lone surrogates; per PCRE2 semantics, `.` does not match across an invalid surrogate code unit itself.
-- **Rolling Back:** Run `.\scripts\install.ps1 -Uninstall`, or delete the placed `bregonig.dll` (and `pcre2-16.dll` if using the dynamic build) and restore your original `bregonig.dll` backup at any time.
+- **Rolling Back:** Run `powershell -ExecutionPolicy Bypass -File .\install.ps1 -Uninstall`, or delete the placed `bregonig.dll` (and `pcre2-16.dll` if using the dynamic build) and restore your original `bregonig.dll` backup at any time.

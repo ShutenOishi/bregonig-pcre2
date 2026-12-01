@@ -14,19 +14,23 @@
 
 ## 導入方法（サクラエディタ 2.4.3）
 
-### 方法 A: PowerShell スクリプトで自動導入・原状復帰（かんたん）
+### 方法 A: PowerShell スクリプト（`install.ps1`）で自動導入・原状復帰（かんたん）
 
-同梱の [`scripts/install.ps1`](scripts/install.ps1) を使うと、サクラエディタフォルダの自動検出・既存 `bregonig.dll` のバックアップ・SHA-256 検証・配置・原状復帰まで 1 コマンドで完了します（実行前にサクラエディタを終了してください）。
+リポジトリのクローンは不要です。[Releases](https://github.com/ShutenOishi/bregonig-pcre2/releases) から **`install.ps1`** をダウンロードして実行すると、サクラエディタフォルダの自動検出・既存 `bregonig.dll` のバックアップ（`bregonig.dll.orig.bak`）・SHA-256 検証・配置まで 1 コマンドで完了します。
+
+1. サクラエディタ 2.4.3 をすべて終了します。
+2. [Releases](https://github.com/ShutenOishi/bregonig-pcre2/releases) から **`install.ps1`** をダウンロードします。
+3. `install.ps1` を保存したフォルダで PowerShell を開き（`C:\Program Files (x86)\sakura` へ導入する場合は **管理者として実行**）、以下を実行します：
 
 ```powershell
 # 最新版（Win32 単体版 / サクラエディタ 2.4.3 標準版向け）を自動導入
-.\scripts\install.ps1
+powershell -ExecutionPolicy Bypass -File .\install.ps1
 
 # フォルダを明示指定して動的リンク版（2 ファイル）を導入する場合
-.\scripts\install.ps1 -SakuraDir "C:\Tools\sakura" -Flavor dynamic
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -SakuraDir "C:\Tools\sakura" -Flavor dynamic
 
 # 元の bregonig.dll へ原状復帰する場合
-.\scripts\install.ps1 -Uninstall
+powershell -ExecutionPolicy Bypass -File .\install.ps1 -Uninstall
 ```
 
 ### 方法 B: 手動でダウンロードして配置
@@ -95,7 +99,7 @@ gh attestation verify bregonig-pcre2-win32-standalone.zip --repo ShutenOishi/bre
 ## PCRE2 を最新バージョンへアップデートする方法
 
 - **動的リンク版（2 ファイル）の場合:** **`bregonig.dll` を差し替える必要はありません。** サクラエディタを終了し、同じアーキテクチャの新しい `pcre2-16.dll` を上書きコピーするだけでバージョン表示も含めて最新化されます。
-- **単体版（1 ファイル・standalone）の場合:** 新しいバージョンの `bregonig-pcre2-*-standalone.zip` から `bregonig.dll` を上書きコピーするか、`.\scripts\install.ps1` を再実行してください。
+- **単体版（1 ファイル・standalone）の場合:** 新しいバージョンの `bregonig-pcre2-*-standalone.zip` から `bregonig.dll` を上書きコピーするか、`powershell -ExecutionPolicy Bypass -File .\install.ps1` を再実行してください。
 
 ## よくある質問（Q&A）
 
@@ -115,7 +119,7 @@ gh attestation verify bregonig-pcre2-win32-standalone.zip --repo ShutenOishi/bre
 **A.** はい。各リリースに同梱の `SHA256SUMS.txt` でハッシュを照合できるほか、GitHub CLI で `gh attestation verify <ZIPファイル> --repo ShutenOishi/bregonig-pcre2` を実行すると、GitHub Actions 上でビルドされた来歴証明（SLSA）を検証できます。
 
 **Q. 元の `bregonig.dll` に戻したいときはどうすればよいですか？**
-**A.** `.\scripts\install.ps1 -Uninstall` を実行するか、サクラエディタを終了して配置した `bregonig.dll`（動的リンク版は `pcre2-16.dll` も）を削除し、バックアップしておいた元の `bregonig.dll` を戻すだけでいつでも原状復帰できます。
+**A.** `powershell -ExecutionPolicy Bypass -File .\install.ps1 -Uninstall` を実行するか、サクラエディタを終了して配置した `bregonig.dll`（動的リンク版は `pcre2-16.dll` も）を削除し、バックアップしておいた元の `bregonig.dll` を戻すだけでいつでも原状復帰できます。
 
 ---
 
