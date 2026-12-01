@@ -2,7 +2,7 @@
 
 [日本語](README.md) | [English](README.en.md) | **[導入前後の機能比較表・ベンチマーク](docs/comparison.md)** | **[サクラエディタ PR 提案書](docs/sakura-pr-proposal.md)** | **[Releases（ダウンロード）](https://github.com/ShutenOishi/bregonig-pcre2/releases)**
 
-サクラエディタ 2.4.3（Unicode 版）の正規表現エンジンを、最新の **PCRE2** へ差し替えられる `bregonig.dll` 互換ラッパーです。
+サクラエディタ 2.4.3（Unicode 版）の `BREGEXP_W`（`bregonig.dll`）インターフェース互換の差し替え用 DLL です。本体側の変更なしで、正規表現エンジンを最新の **PCRE2** へ差し替えられます。
 
 用途に合わせて **2 つの配布形式**（Win32 / x64 / ARM64 の 3 アーキテクチャ対応）から選べます：
 

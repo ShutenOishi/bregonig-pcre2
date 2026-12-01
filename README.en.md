@@ -2,7 +2,7 @@
 
 [日本語](README.md) | [English](README.en.md) | **[Before & After Comparison & Benchmarks](docs/comparison.en.md)** | **[Sakura Editor PR Proposal (Japanese)](docs/sakura-pr-proposal.md)** | **[Releases (Download)](https://github.com/ShutenOishi/bregonig-pcre2/releases)**
 
-A drop-in **`bregonig.dll`-compatible PCRE2 wrapper DLL** for **Sakura Editor 2.4.3 (Unicode / UTF-16LE)**.
+A drop-in **`BREGEXP_W` (`bregonig.dll`) interface-compatible DLL** powered by **PCRE2** for **Sakura Editor 2.4.3 (Unicode / UTF-16LE)** — works with zero changes to Sakura Editor itself.
 
 Available in **two distribution flavors** across **Win32 / x64 / ARM64**:
 
