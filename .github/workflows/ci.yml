@@ -20,7 +20,7 @@ permissions:
 
 jobs:
   windows-msvc:
-    runs-on: windows-2022
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
@@ -28,32 +28,32 @@ jobs:
           - arch: Win32
             static_pcre2: "OFF"
             pkg_suffix: win32
-            is_cross: "false"
+            runner: windows-2022
             expected_machine: "x86"
           - arch: Win32
             static_pcre2: "ON"
             pkg_suffix: win32-standalone
-            is_cross: "false"
+            runner: windows-2022
             expected_machine: "x86"
           - arch: x64
             static_pcre2: "OFF"
             pkg_suffix: x64
-            is_cross: "false"
+            runner: windows-2022
             expected_machine: "x64"
           - arch: x64
             static_pcre2: "ON"
             pkg_suffix: x64-standalone
-            is_cross: "false"
+            runner: windows-2022
             expected_machine: "x64"
           - arch: ARM64
             static_pcre2: "OFF"
             pkg_suffix: arm64
-            is_cross: "true"
+            runner: windows-11-arm
             expected_machine: "ARM64"
           - arch: ARM64
             static_pcre2: "ON"
             pkg_suffix: arm64-standalone
-            is_cross: "true"
+            runner: windows-11-arm
             expected_machine: "ARM64"
     steps:
       - uses: actions/checkout@v4
@@ -76,8 +76,8 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-          $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          if (-not $vsPath) { throw "Visual Studio with VC tools not found via vswhere" }
+          $vsPath = & $vswhere -latest -products * -property installationPath | Select-Object -First 1
+          if (-not $vsPath) { throw "Visual Studio not found via vswhere" }
           $dumpbin = Get-ChildItem -Path "$vsPath\VC\Tools\MSVC" -Recurse -Filter dumpbin.exe | Select-Object -First 1 -ExpandProperty FullName
           if (-not $dumpbin) { throw "dumpbin.exe not found under $vsPath" }
           Write-Host "Using dumpbin: $dumpbin"
@@ -118,7 +118,6 @@ jobs:
           }
 
       - name: Run unit tests & benchmark (${{ matrix.pkg_suffix }})
-        if: matrix.is_cross == 'false'
         run: |
           ctest --test-dir build-${{ matrix.pkg_suffix }} -C Release --output-on-failure
           ./build-${{ matrix.pkg_suffix }}/bin/Release/bench_bregonig.exe ./build-${{ matrix.pkg_suffix }}/bin/Release/bregonig.dll
