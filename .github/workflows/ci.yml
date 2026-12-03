@@ -61,7 +61,7 @@ jobs:
       - name: Configure CMake (${{ matrix.pkg_suffix }})
         run: >
           cmake -S . -B build-${{ matrix.pkg_suffix }}
-          -G "Visual Studio 17 2022" -A ${{ matrix.arch }}
+          -A ${{ matrix.arch }}
           -DBREGONIG_STATIC_PCRE2=${{ matrix.static_pcre2 }}
           -DBREGONIG_STATIC_CRT=ON
           -DBREGONIG_ENABLE_LTCG=ON
